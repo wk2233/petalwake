@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#f5ebe0" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>FlowerClear · 花朵分拣</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌸</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- 选关 -->
+    <section id="screen-select" class="screen active">
+      <div class="select-hero">
+        <h1 class="brand">FlowerClear</h1>
+        <p class="tagline">把花归到同色盆绳上</p>
+      </div>
+      <div id="level-grid" class="level-grid" aria-label="关卡选择"></div>
+      <p class="hint-line">任意位置拖花，下方整段一起走</p>
+    </section>
+
+    <!-- 对局 -->
+    <section id="screen-play" class="screen">
+      <header class="hud">
+        <button type="button" class="btn-back" id="btn-back" aria-label="返回选关">‹</button>
+        <div class="hud-mid">
+          <div class="level-title" id="level-title">第1关</div>
+          <div class="progress-track" aria-hidden="true">
+            <div class="progress-fill" id="progress-fill"></div>
+          </div>
+        </div>
+        <div class="coin-pill">🪙 <span id="coins">0</span></div>
+      </header>
+
+      <div class="shelf-wrap">
+        <div class="shelf" id="shelf" aria-label="收集架"></div>
+        <div class="goal-text"><span id="collected">0</span>/<span id="target">3</span></div>
+      </div>
+
+      <div class="canvas-wrap">
+        <canvas id="game" aria-label="花朵分拣游戏区域"></canvas>
+      </div>
+
+      <footer class="toolbar">
+        <button type="button" class="tool-btn" id="btn-restart" title="重新开始">
+          <span class="tool-icon">↻</span>
+          <span class="tool-label">重开</span>
+        </button>
+      </footer>
+    </section>
+
+    <div id="overlay" class="overlay hidden" hidden>
+      <div class="overlay-card">
+        <h2 id="overlay-title">恭喜过关</h2>
+        <p id="overlay-desc">你已收集足够的花盆</p>
+        <div class="overlay-actions">
+          <button type="button" class="btn-primary" id="btn-again">再玩一次</button>
+          <button type="button" class="btn-secondary" id="btn-next">下一关</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script src="js/colors.js"></script>
+  <script src="js/levels.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>
