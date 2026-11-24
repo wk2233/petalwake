@@ -47,11 +47,24 @@
       </div>
 
       <footer class="toolbar">
+        <button type="button" class="tool-btn" id="btn-hint" title="提示">
+          <span class="tool-icon tool-icon-hint">💡</span>
+          <span class="tool-label">提示</span>
+        </button>
+        <button type="button" class="tool-btn" id="btn-undo" title="撤销" disabled>
+          <span class="tool-icon tool-icon-undo">↩</span>
+          <span class="tool-label">撤销</span>
+        </button>
+        <button type="button" class="tool-btn" id="btn-add-rope" title="加空绳">
+          <span class="tool-icon tool-icon-rope">＋</span>
+          <span class="tool-label">加绳</span>
+        </button>
         <button type="button" class="tool-btn" id="btn-restart" title="重新开始">
           <span class="tool-icon">↻</span>
           <span class="tool-label">重开</span>
         </button>
       </footer>
+      <div id="toast" class="toast" role="status" aria-live="polite"></div>
     </section>
 
     <div id="overlay" class="overlay hidden" hidden>
@@ -66,6 +79,7 @@
     </div>
   </div>
   <script src="js/colors.js"></script>
+  <script src="js/rules.js"></script>
   <script src="js/levels.js"></script>
   <script src="js/game.js"></script>
 </body>

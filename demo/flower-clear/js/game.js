@@ -3,8 +3,9 @@
  * 规则：任意位拖段 · 空绳任意 / 非空同色下接 · 满绳本色收盆
  */
 (function () {
-  const { colorById, MYSTERY } = window.FlowerClearColors;
-  const { LEVELS, SLOT_COUNT, makeLevelState, makeColumn } = window.FlowerClearLevels;
+  const { colorById } = window.FlowerClearColors;
+  const { LEVELS, makeLevelState, makeColumn } = window.FlowerClearLevels;
+  const Rules = window.FlowerClearRules;
 
   const canvas = document.getElementById("game");
   const ctx = canvas.getContext("2d");
@@ -20,11 +21,16 @@
   const btnBack = document.getElementById("btn-back");
   const btnAgain = document.getElementById("btn-again");
   const btnNext = document.getElementById("btn-next");
+  const btnHint = document.getElementById("btn-hint");
+  const btnUndo = document.getElementById("btn-undo");
+  const btnAddRope = document.getElementById("btn-add-rope");
+  const toastEl = document.getElementById("toast");
   const overlay = document.getElementById("overlay");
   const overlayTitle = document.getElementById("overlay-title");
   const overlayDesc = document.getElementById("overlay-desc");
   const progressFill = document.getElementById("progress-fill");
 
+  const MAX_ROPES = 7;
   const DPR = Math.min(window.devicePixelRatio || 1, 2.5);
   const W = 390;
   const H = 640;
@@ -45,9 +51,11 @@
   let won = false;
   let busy = false;
   let introT = 0;
-  let shakeCol = -1;
-  let shakeUntil = 0;
+  let introChecked = false;
   let pointerActive = null;
+  let undoStack = [];
+  let hintFx = null; /* { fromCol, startIndex, toCol, until } */
+  let toastTimer = null;
 
   const layout = {
     beamY: 92,
@@ -112,18 +120,14 @@
     return layout.ropeTop + slotIndex * layout.slotStep;
   }
 
-  function flowerBottomY(col) {
-    const n = Math.max(col.flowers.length, 1);
-    return slotY(Math.max(n - 1, 0)) + layout.flowerR + 14;
+  /** 固定容量绳长：始终画到最后一个槽位 */
+  function ropeEndY(col) {
+    const cap = col.capacity || (state && state.capacity) || 5;
+    return slotY(cap - 1) + layout.flowerR + 14;
   }
 
   function visibleColor(flower) {
     if (flower.mystery && !flower.revealed) return "mystery";
-    return flower.color;
-  }
-
-  function matchColor(flower) {
-    if (flower.mystery && !flower.revealed) return null;
     return flower.color;
   }
 
@@ -135,7 +139,6 @@
       animations.push({
         kind: "reveal",
         flowerId: bottom.id,
-        colIndex: state.columns.indexOf(col),
         t: 0,
         duration: 0.35,
       });
@@ -143,25 +146,7 @@
   }
 
   function canDropSegment(toCol, segment) {
-    if (!segment.length) return false;
-    const to = state.columns[toCol];
-    if (to.locked || to.cleared) return false;
-    if (to.flowers.length + segment.length > to.capacity) return false;
-
-    const head = segment[0];
-    const headMatch = matchColor(head);
-
-    /* 未揭晓问号：只能进空绳 */
-    const hasHidden = segment.some((f) => f.mystery && !f.revealed);
-    if (hasHidden && to.flowers.length > 0) return false;
-    if (!headMatch && to.flowers.length > 0) return false;
-
-    if (to.flowers.length === 0) return true;
-
-    const bottom = to.flowers[to.flowers.length - 1];
-    const bottomMatch = matchColor(bottom);
-    if (!bottomMatch || !headMatch) return false;
-    return bottomMatch === headMatch;
+    return Rules.canDropOnto(state.columns[toCol], segment);
   }
 
   function pickColumn(px) {
@@ -177,6 +162,23 @@
       if (Math.hypot(px - cx, py - fy) <= layout.flowerR * 1.55) return i;
     }
     return -1;
+  }
+
+  function showToast(msg) {
+    if (!toastEl) return;
+    toastEl.textContent = msg;
+    toastEl.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove("show"), 1600);
+  }
+
+  function updateToolButtons() {
+    if (btnUndo) btnUndo.disabled = !undoStack.length || busy || won || !!drag;
+    if (btnAddRope) {
+      const atMax = state && state.columns.length >= MAX_ROPES;
+      btnAddRope.disabled = !state || atMax || busy || won || !!drag;
+    }
+    if (btnHint) btnHint.disabled = !state || busy || won || !!drag;
   }
 
   /* ---------- drawing ---------- */
@@ -201,7 +203,6 @@
     ctx.globalAlpha = alpha == null ? 1 : alpha;
     ctx.translate(x, y);
 
-    /* rim */
     ctx.beginPath();
     ctx.ellipse(0, -ph * 0.42, pw * 0.48, ph * 0.18, 0, 0, Math.PI * 2);
     ctx.fillStyle = "rgba(60,40,30,0.12)";
@@ -211,12 +212,10 @@
     ctx.fillStyle = c.pot;
     ctx.fill();
 
-    /* gloss */
     ctx.fillStyle = "rgba(255,255,255,0.4)";
     drawRoundRect(-pw / 2 + 4 * s, -ph * 0.28, pw * 0.38, ph * 0.28, 4 * s);
     ctx.fill();
 
-    /* emblem */
     ctx.beginPath();
     ctx.arc(0, ph * 0.05, 5 * s, 0, Math.PI * 2);
     ctx.fillStyle = "rgba(255,255,255,0.35)";
@@ -234,7 +233,6 @@
     ctx.globalAlpha = alpha == null ? 1 : alpha;
     ctx.translate(x, y - liftY);
 
-    /* soft shadow */
     ctx.beginPath();
     ctx.ellipse(0, r * 0.55, r * 0.7, r * 0.22, 0, 0, Math.PI * 2);
     ctx.fillStyle = "rgba(80,50,30,0.14)";
@@ -273,13 +271,28 @@
     ctx.restore();
   }
 
+  function drawEmptySlot(cx, sy) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, sy, 5.5, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(255,255,255,0.55)";
+    ctx.fill();
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = "rgba(120,90,60,0.35)";
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx, sy, 2.2, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(120,90,60,0.28)";
+    ctx.fill();
+    ctx.restore();
+  }
+
   function drawWoodenBox(x, topY, bottomY, openT, unlockLabel) {
     const w = 52;
     const h = bottomY - topY + 10;
     ctx.save();
     ctx.translate(x, topY - 4);
     const lid = openT || 0;
-    /* body */
     drawRoundRect(-w / 2, 0, w, h, 6);
     const wood = ctx.createLinearGradient(-w / 2, 0, w / 2, 0);
     wood.addColorStop(0, "#c49a62");
@@ -291,7 +304,6 @@
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    /* slats */
     ctx.strokeStyle = "rgba(90,55,25,0.25)";
     ctx.lineWidth = 1;
     for (let i = 1; i < 4; i++) {
@@ -315,26 +327,22 @@
       ctx.fillText(unlockLabel || "?", 0, h * 0.4 + 10);
     }
 
-    if (lid > 0) {
-      ctx.globalAlpha = 1 - lid;
-    }
-
+    if (lid > 0) ctx.globalAlpha = 1 - lid;
     ctx.restore();
   }
 
-  function drawRope(cx, potColor, endY, sway) {
+  /** 直绳，无摆动 */
+  function drawRope(cx, potColor, endY) {
     const c = colorById(potColor);
     ctx.save();
     ctx.strokeStyle = c.rope;
     ctx.lineWidth = 3.2;
     ctx.lineCap = "round";
-    const mid = (layout.beamY + 14 + endY) / 2;
     ctx.beginPath();
     ctx.moveTo(cx, layout.beamY + 12);
-    ctx.quadraticCurveTo(cx + (sway || 0), mid, cx, endY);
+    ctx.lineTo(cx, endY);
     ctx.stroke();
 
-    /* knot */
     ctx.fillStyle = c.rope;
     ctx.beginPath();
     ctx.arc(cx, endY + 2, 4.5, 0, Math.PI * 2);
@@ -352,7 +360,6 @@
     drawRoundRect(margin, layout.beamY, W - margin * 2, beamH, 6);
     ctx.fillStyle = grad;
     ctx.fill();
-    /* top highlight */
     ctx.fillStyle = "rgba(255,255,255,0.28)";
     drawRoundRect(margin + 4, layout.beamY + 2, W - margin * 2 - 8, 4, 2);
     ctx.fill();
@@ -372,6 +379,33 @@
     return drag && drag.segment.some((f) => f.id === flowerId);
   }
 
+  function drawHintGlow(now) {
+    if (!hintFx || now > hintFx.until) {
+      hintFx = null;
+      return;
+    }
+    const pulse = 0.45 + 0.55 * Math.abs(Math.sin(now / 180));
+    const fromCx = colCenterX(hintFx.fromCol);
+    const toCx = colCenterX(hintFx.toCol);
+    ctx.save();
+    ctx.globalAlpha = 0.35 * pulse;
+    ctx.strokeStyle = "#7cb342";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(fromCx, slotY(hintFx.startIndex), layout.flowerR + 8, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(toCx, layout.potY, 28, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 0.55 * pulse;
+    ctx.setLineDash([6, 6]);
+    ctx.beginPath();
+    ctx.moveTo(fromCx, slotY(hintFx.startIndex));
+    ctx.lineTo(toCx, layout.potY + 24);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function drawBoard(now) {
     ctx.clearRect(0, 0, W, H);
 
@@ -382,7 +416,6 @@
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, W, H);
 
-    /* soft vignette */
     const vg = ctx.createRadialGradient(W / 2, H * 0.4, 40, W / 2, H * 0.45, H * 0.7);
     vg.addColorStop(0, "rgba(255,255,255,0)");
     vg.addColorStop(1, "rgba(180,150,120,0.08)");
@@ -392,7 +425,6 @@
     if (!state) return;
 
     drawBeam();
-
     const introProgress = Math.min(1, introT / 0.9);
 
     for (let ci = 0; ci < state.columns.length; ci++) {
@@ -400,25 +432,18 @@
       if (col.cleared && !animations.some((a) => a.kind === "collect" && a.col === ci)) continue;
 
       let cx = colCenterX(ci);
-      let slide = col.slideIn || 0;
+      const slide = col.slideIn || 0;
       if (slide > 0) {
         cx += (1 - easeOutCubic(1 - slide)) * (W * 0.55);
       }
 
-      let shakeX = 0;
-      if (shakeCol === ci && now < shakeUntil) {
-        shakeX = Math.sin((shakeUntil - now) * 0.05) * 6;
-      }
-      cx += shakeX;
-
       const potAlpha = col._collectFade != null ? col._collectFade : 1;
       const potScale = col._collectScale != null ? col._collectScale : 1;
-
       const potId = col.pot || "white";
+
       if (col.pot && !animations.some((a) => a.kind === "flyPot" && a.col === ci)) {
         drawPot(cx, layout.potY, potId, potScale, potAlpha);
       } else if (!col.pot) {
-        /* empty transfer peg */
         ctx.save();
         ctx.globalAlpha = 0.35;
         drawPot(cx, layout.potY, "white", 0.85, 1);
@@ -426,11 +451,17 @@
       }
       drawPeg(cx);
 
-      const endY = flowerBottomY(col);
-      const sway = drag && drag.fromCol === ci ? (drag.x - colCenterX(ci)) * 0.08 : 0;
-      drawRope(cx, potId, endY, sway);
+      const endY = ropeEndY(col);
+      drawRope(cx, potId, endY);
 
-      /* flowers */
+      /* 固定容量空槽珠：一眼看出还能挂几朵 */
+      const cap = col.capacity;
+      for (let si = 0; si < cap; si++) {
+        if (si >= col.flowers.length) {
+          drawEmptySlot(cx, slotY(si));
+        }
+      }
+
       for (let si = 0; si < col.flowers.length; si++) {
         const fl = col.flowers[si];
         if (isDraggingFlower(fl.id)) continue;
@@ -448,9 +479,7 @@
         let fy = slotY(si);
         let scale = 1;
         let alpha = 1;
-        let lift = 0;
 
-        /* intro hang */
         if (introProgress < 1) {
           const delay = (ci * 0.08 + si * 0.06) / 0.9;
           const t = Math.max(0, Math.min(1, (introProgress - delay) / 0.35));
@@ -464,14 +493,13 @@
           }
         }
 
-        /* reveal flip */
         const rev = animations.find((a) => a.kind === "reveal" && a.flowerId === fl.id);
         if (rev) {
           const rt = Math.min(1, rev.t);
           scale *= 0.85 + 0.15 * Math.sin(rt * Math.PI);
         }
 
-        drawFlowerAt(cx, fy, fl, scale, alpha, lift);
+        drawFlowerAt(cx, fy, fl, scale, alpha, 0);
       }
 
       if (col.locked) {
@@ -480,17 +508,12 @@
       }
     }
 
-    /* drag ghost segment */
     if (drag) {
-      const n = drag.segment.length;
-      for (let i = 0; i < n; i++) {
-        const fl = drag.segment[i];
-        const fy = drag.y + i * layout.slotStep;
-        drawFlowerAt(drag.x, fy, fl, 1.12, 1, 6);
+      for (let i = 0; i < drag.segment.length; i++) {
+        drawFlowerAt(drag.x, drag.y + i * layout.slotStep, drag.segment[i], 1.12, 1, 6);
       }
     }
 
-    /* animations overlays */
     for (const a of animations) {
       if (a.kind === "flyPot") {
         const t = Math.min(1, a.t);
@@ -501,19 +524,14 @@
       }
       if (a.kind === "collect") {
         const t = Math.min(1, a.t);
-        const col = state.columns[a.col];
-        if (!col) continue;
         const cx = colCenterX(a.col);
         for (let si = 0; si < a.flowers.length; si++) {
           const fl = a.flowers[si];
           const y0 = slotY(si);
           const y1 = layout.potY;
           const e = easeInOut(Math.min(1, t * 1.2 - si * 0.05));
-          if (e <= 0) {
-            drawFlowerAt(cx, y0, fl, 1, 1);
-          } else {
-            drawFlowerAt(cx, y0 + (y1 - y0) * e, fl, 1 - e * 0.5, 1 - e);
-          }
+          if (e <= 0) drawFlowerAt(cx, y0, fl, 1, 1);
+          else drawFlowerAt(cx, y0 + (y1 - y0) * e, fl, 1 - e * 0.5, 1 - e);
         }
       }
       if (a.kind === "bounceBack") {
@@ -528,19 +546,18 @@
       if (a.kind === "dropSettle") {
         const t = Math.min(1, a.t);
         const e = easeOutBack(t);
-        const col = state.columns[a.toCol];
         const cx = colCenterX(a.toCol);
         const startIdx = a.startIndex;
         for (let i = 0; i < a.segment.length; i++) {
           const targetY = slotY(startIdx + i);
           const y = a.y0 + i * layout.slotStep + (targetY - (a.y0 + i * layout.slotStep)) * e;
           const x = a.x0 + (cx - a.x0) * e;
-          if (!col.flowers.some((f) => f.id === a.segment[i].id) || t < 0.95) {
-            drawFlowerAt(x, y, a.segment[i], 1, 1);
-          }
+          drawFlowerAt(x, y, a.segment[i], 1, 1);
         }
       }
     }
+
+    drawHintGlow(now);
   }
 
   /* ---------- game logic ---------- */
@@ -571,6 +588,24 @@
     const pct = Math.min(100, (state.collected / state.target) * 100);
     progressFill.style.width = pct + "%";
     updateShelfDom();
+    updateToolButtons();
+  }
+
+  function pushUndoSnapshot(kind) {
+    undoStack.push({
+      kind: kind || "move",
+      columns: Rules.snapshotColumns(state.columns),
+      collected: state.collected,
+      shelf: state.shelf.slice(),
+      refillQueue: state.refillQueue.map((c) => ({
+        pot: c.pot,
+        flowers: (c.flowers || []).slice(),
+        locked: !!c.locked,
+        unlockColor: c.unlockColor || null,
+      })),
+    });
+    if (undoStack.length > 40) undoStack.shift();
+    updateToolButtons();
   }
 
   function tryUnlockBoxes(collectedPot) {
@@ -588,8 +623,10 @@
 
   function startCollect(colIndex) {
     const col = state.columns[colIndex];
-    if (col.cleared || busy) return;
+    if (!col || col.cleared) return false;
+    if (animations.some((a) => a.kind === "collect" && a.col === colIndex)) return false;
     busy = true;
+    updateToolButtons();
     const flowers = col.flowers.slice();
     col._hideFlowers = true;
     animations.push({
@@ -600,6 +637,25 @@
       t: 0,
       duration: 0.45,
     });
+    return true;
+  }
+
+  /**
+   * 可靠收盆检测：每次成功落子 / 开局 / 收盆结束 / 滑入结束都调用。
+   * busy 时若已有 collect 动画在跑则排队等结束后再扫；数据层完整则立即开启动画。
+   */
+  function checkAllClears() {
+    if (won || !state) return;
+    if (busy && animations.some((a) => a.kind === "collect" || a.kind === "slideIn")) return;
+
+    const hits = Rules.findCompleteColumns(state.columns);
+    if (!hits.length) {
+      busy = false;
+      updateToolButtons();
+      return;
+    }
+    /* 一次只收一个，收完 afterCollect / slideIn 会再调 */
+    startCollect(hits[0]);
   }
 
   function afterCollect(colIndex) {
@@ -622,6 +678,8 @@
     col.cleared = true;
     col.flowers = [];
     col._hideFlowers = false;
+    col._collectFade = null;
+    col._collectScale = null;
 
     state.shelf.push(pot);
     state.collected += 1;
@@ -629,11 +687,11 @@
     tryUnlockBoxes(pot);
 
     if (state.collected >= state.target) {
+      busy = false;
       setTimeout(() => showWin(), 700);
       return;
     }
 
-    /* slide in refill from right if queue has items; else leave empty transfer rope */
     if (state.refillQueue.length > 0) {
       const next = state.refillQueue.shift();
       setTimeout(() => slideInColumn(colIndex, next), 420);
@@ -643,6 +701,7 @@
       col._emptyBuffer = true;
       col.locked = false;
       busy = false;
+      updateToolButtons();
       checkAllClears();
     }
   }
@@ -652,32 +711,14 @@
     const fresh = makeColumn(def, capacity);
     fresh.slideIn = 1;
     state.columns[colIndex] = fresh;
+    busy = true;
     animations.push({
       kind: "slideIn",
       col: colIndex,
       t: 0,
       duration: 0.5,
     });
-  }
-
-  function columnIsComplete(col) {
-    if (!col.pot || col.locked || col.cleared || col._emptyBuffer) return false;
-    if (col.flowers.length !== col.capacity) return false;
-    for (const f of col.flowers) {
-      if (f.mystery && !f.revealed) return false;
-      if (f.color !== col.pot) return false;
-    }
-    return true;
-  }
-
-  function checkAllClears() {
-    if (won || busy) return;
-    for (let i = 0; i < state.columns.length; i++) {
-      if (columnIsComplete(state.columns[i])) {
-        startCollect(i);
-        return;
-      }
-    }
+    updateToolButtons();
   }
 
   function showWin() {
@@ -693,14 +734,16 @@
     overlayDesc.textContent = "已收集 " + state.collected + " / " + state.target + " 个花盆";
     btnNext.hidden = levelIndex >= LEVELS.length - 1;
     renderLevelSelect();
+    updateToolButtons();
   }
 
   function applyDrop(fromCol, startIndex, toCol, segment, dropX, dropY) {
+    pushUndoSnapshot("move");
+
     const from = state.columns[fromCol];
     from.flowers.splice(startIndex, segment.length);
 
     const startIndexTo = state.columns[toCol].flowers.length;
-    /* animate settle then commit visually — commit data now, hide during settle */
     state.columns[toCol].flowers.push(...segment);
 
     revealMysteries(state.columns[fromCol]);
@@ -717,16 +760,14 @@
       duration: 0.28,
     });
 
-    setTimeout(() => {
-      checkAllClears();
-    }, 300);
+    /* 数据已提交：立即检测 + 落定后再检（防竞态） */
+    checkAllClears();
+    updateToolButtons();
   }
 
   function bounceBack(fromCol, startIndex, segment, x0, y0) {
     const cx = colCenterX(fromCol);
     const y1 = slotY(startIndex);
-    shakeCol = fromCol;
-    shakeUntil = performance.now() + 280;
     animations.push({
       kind: "bounceBack",
       fromCol,
@@ -739,6 +780,60 @@
       t: 0,
       duration: 0.28,
     });
+  }
+
+  /* ---------- tools: hint / undo / add-rope ---------- */
+
+  function doHint() {
+    if (!state || busy || won || drag) return;
+    const move = Rules.findHintMove(state.columns);
+    if (!move) {
+      showToast("没有可用的移动");
+      return;
+    }
+    hintFx = {
+      fromCol: move.fromCol,
+      startIndex: move.startIndex,
+      toCol: move.toCol,
+      until: performance.now() + 2200,
+    };
+    showToast("高亮了一处合法移动");
+  }
+
+  function doUndo() {
+    if (!state || !undoStack.length || busy || won || drag) return;
+    const snap = undoStack.pop();
+    Rules.restoreColumns(state.columns, snap.columns);
+    state.collected = snap.collected;
+    state.shelf = snap.shelf.slice();
+    state.refillQueue = snap.refillQueue.map((c) => ({
+      pot: c.pot,
+      flowers: (c.flowers || []).slice(),
+      locked: !!c.locked,
+      unlockColor: c.unlockColor || null,
+    }));
+    animations = animations.filter((a) => a.kind === "reveal" || a.kind === "unlockBox");
+    hintFx = null;
+    busy = false;
+    updateHud();
+    showToast("已撤销");
+    checkAllClears();
+  }
+
+  function doAddRope() {
+    if (!state || busy || won || drag) return;
+    if (state.columns.length >= MAX_ROPES) {
+      showToast("绳位已满（最多 " + MAX_ROPES + "）");
+      return;
+    }
+    pushUndoSnapshot("add-rope");
+    const buffer = makeColumn({ pot: "white", flowers: [] }, state.capacity);
+    buffer.pot = null;
+    buffer._emptyBuffer = true;
+    state.columns.push(buffer);
+    syncLayout();
+    updateHud();
+    showToast("已添加空绳");
   }
 
   /* ---------- input ---------- */
@@ -793,23 +888,23 @@
       y: slotY(fi),
       offsetX: p.x - colCenterX(ci),
       offsetY: p.y - slotY(fi),
-      pickup: 0,
     };
+    hintFx = null;
     canvas.classList.add("dragging");
+    updateToolButtons();
   }
 
   function onPointerMove(e) {
-    if (!drag || drag.ghostOnly) return;
+    if (!drag) return;
     if (pointerActive != null && e.pointerId !== pointerActive) return;
     e.preventDefault();
     const p = pointerPos(e);
     drag.x = p.x - drag.offsetX;
     drag.y = p.y - drag.offsetY;
-    drag.pickup = Math.min(1, (drag.pickup || 0) + 0.15);
   }
 
   function endDrag(e) {
-    if (!drag || drag.ghostOnly) return;
+    if (!drag) return;
     if (pointerActive != null && e.pointerId !== pointerActive) return;
     e.preventDefault();
     const p = pointerPos(e);
@@ -835,10 +930,9 @@
       drag = null;
       applyDrop(fromCol, startIndex, toCol, segment, dropX, dropY);
     } else {
-      const returning = drag;
       drag = null;
       bounceBack(fromCol, startIndex, segment, dropX, dropY);
-      void returning;
+      updateToolButtons();
     }
   }
 
@@ -852,8 +946,13 @@
 
   /* ---------- animations tick ---------- */
 
-  function tickAnimations(dt, now) {
+  function tickAnimations(dt) {
     introT += dt;
+    if (!introChecked && introT >= 0.9 && state && !won) {
+      introChecked = true;
+      checkAllClears();
+    }
+
     const done = [];
     for (const a of animations) {
       a.t += dt / a.duration;
@@ -875,22 +974,28 @@
         }
       } else if (a.kind === "collect") {
         const col = state.columns[a.col];
-        col._collectFade = 1;
-        col._collectScale = 1 - Math.min(1, a.t) * 0.05;
+        if (col) {
+          col._collectFade = 1;
+          col._collectScale = 1 - Math.min(1, a.t) * 0.05;
+        }
         if (a.t >= 1) {
           done.push(a);
           afterCollect(a.col);
         }
-      } else if (a.kind === "flyPot") {
-        if (a.t >= 1) done.push(a);
       } else if (a.kind === "dropSettle") {
-        if (a.t >= 1) done.push(a);
+        if (a.t >= 1) {
+          done.push(a);
+          /* 落定后再扫一次收盆（修复仅依赖 setTimeout 的竞态） */
+          checkAllClears();
+        }
       } else if (a.kind === "bounceBack") {
+        if (a.t >= 1) done.push(a);
+      } else if (a.kind === "flyPot") {
         if (a.t >= 1) done.push(a);
       } else if (a.kind === "reveal") {
         if (a.t >= 1) done.push(a);
-      } else {
-        if (a.t >= 1) done.push(a);
+      } else if (a.t >= 1) {
+        done.push(a);
       }
     }
     for (const a of done) {
@@ -905,7 +1010,7 @@
     const dt = Math.min(0.05, (ts - lastTs) / 1000);
     lastTs = ts;
     if (screenPlay.classList.contains("active")) {
-      tickAnimations(dt, ts);
+      tickAnimations(dt);
       drawBoard(ts);
     }
     requestAnimationFrame(frame);
@@ -956,14 +1061,14 @@
     drag = null;
     animations = [];
     introT = 0;
-    shakeCol = -1;
+    introChecked = false;
+    undoStack = [];
+    hintFx = null;
     overlay.hidden = true;
     overlay.classList.add("hidden");
     screenSelect.classList.remove("active");
     screenPlay.classList.add("active");
     updateHud();
-
-    /* reveal any already-at-bottom mysteries */
     state.columns.forEach(revealMysteries);
   }
 
@@ -973,9 +1078,20 @@
   btnNext.addEventListener("click", () => {
     if (levelIndex < LEVELS.length - 1) startLevel(levelIndex + 1);
   });
+  if (btnHint) btnHint.addEventListener("click", doHint);
+  if (btnUndo) btnUndo.addEventListener("click", doUndo);
+  if (btnAddRope) btnAddRope.addEventListener("click", doAddRope);
 
   bindInput();
   renderLevelSelect();
   showSelect();
   requestAnimationFrame(frame);
+
+  /* 暴露给调试 / 自动化 */
+  window.FlowerClearDebug = {
+    checkAllClears,
+    getState: () => state,
+    columnIsComplete: Rules.columnIsComplete,
+    findCompleteColumns: Rules.findCompleteColumns,
+  };
 })();

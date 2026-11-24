@@ -37,6 +37,7 @@ body {
   flex: 1;
   flex-direction: column;
   min-height: 0;
+  position: relative;
 }
 
 .screen.active {
@@ -357,44 +358,89 @@ body {
 }
 
 .toolbar {
-  padding: 8px 16px 18px;
-  padding-bottom: max(18px, env(safe-area-inset-bottom));
+  padding: 8px 12px 16px;
+  padding-bottom: max(16px, env(safe-area-inset-bottom));
   display: flex;
   justify-content: center;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .tool-btn {
   border: none;
   background: #fff;
   border-radius: 999px;
-  padding: 10px 22px;
+  padding: 8px 12px;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   cursor: pointer;
   box-shadow: 0 4px 14px rgba(80, 50, 30, 0.12);
   color: #5c4a3a;
   font-family: inherit;
   font-weight: 700;
-  font-size: 14px;
-  transition: transform 0.15s ease;
+  font-size: 13px;
+  transition: transform 0.15s ease, opacity 0.15s ease;
 }
 
-.tool-btn:active {
+.tool-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.tool-btn:not(:disabled):active {
   transform: scale(0.96);
 }
 
 .tool-icon {
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
   background: #4aa0e8;
   color: #fff;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 16px;
+  font-size: 14px;
+  flex-shrink: 0;
+}
+
+.tool-icon-hint {
+  background: #f0b429;
+}
+
+.tool-icon-undo {
+  background: #8a7aee;
+}
+
+.tool-icon-rope {
+  background: #6bbb58;
+  font-weight: 800;
+}
+
+.toast {
+  position: absolute;
+  left: 50%;
+  bottom: 88px;
+  transform: translateX(-50%) translateY(8px);
+  background: rgba(60, 45, 35, 0.88);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 10px 16px;
+  border-radius: 999px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+  z-index: 50;
+  white-space: nowrap;
+  max-width: 90%;
+}
+
+.toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
 }
 
 .overlay {
