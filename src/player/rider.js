@@ -14,16 +14,20 @@ const SHADOW_EXTENT = 3.4; // half-width of the shadow box in metres
 const STAND_HEIGHT = 2.05; // boots to hat tip, if the standing model does not say how big it is
 
 export class Rider {
-  static async load(renderer, base = './assets/models') {
+  static async load(renderer, base = './assets/models', opts = {}) {
     const [gltf, info] = await Promise.all([
       new GLTFLoader().loadAsync(`${base}/rider.glb`),
       fetch(`${base}/rider.json`).then((r) => r.json()),
     ]);
-    return new Rider(renderer, gltf.scene, info);
+    return new Rider(renderer, gltf.scene, info, opts);
   }
 
-  constructor(renderer, model, info) {
+  constructor(renderer, model, info, opts = {}) {
     this.renderer = renderer;
+    const mobile = !!opts.mobile;
+    this.mobile = mobile;
+    const aniso = mobile ? 4 : 8;
+    const shadowSize = mobile ? 512 : SHADOW_SIZE;
     this.group = new THREE.Group();      // world pose
     this.tilt = new THREE.Group();       // local bob / lean
     this.group.add(this.tilt);
@@ -52,7 +56,7 @@ export class Rider {
       const m = o.material;
       m.envMapIntensity = 1.0;
       m.normalScale?.set(1, 1);
-      if (m.map) m.map.anisotropy = 8;
+      if (m.map) m.map.anisotropy = aniso;
       this._patch(m, !!o.geometry.attributes._wind);
     });
     this._outline = this._measure(model);
@@ -60,7 +64,7 @@ export class Rider {
     // ---- lights for the sharp layer (three's units: irradiance, so pi x our radiance-style sun)
     this.sun = new THREE.DirectionalLight(0xffffff, 1);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(1024, 1024);
+    this.sun.shadow.mapSize.set(shadowSize, shadowSize);
     this.sun.shadow.bias = -0.0006;
     this.sun.shadow.normalBias = 0.012;
     const sc = this.sun.shadow.camera;
@@ -71,9 +75,11 @@ export class Rider {
     this.sunVis = 1;
 
     // ---- shadow map for the world shaders (depth from the sun's point of view)
-    const depth = new THREE.DepthTexture(SHADOW_SIZE, SHADOW_SIZE, THREE.FloatType);
-    depth.minFilter = depth.magFilter = THREE.LinearFilter;
-    this.shadowRT = new THREE.WebGLRenderTarget(SHADOW_SIZE, SHADOW_SIZE, { depthTexture: depth, depthBuffer: true, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    // NearestFilter is required by WebGL2 when sampling DepthTexture directly via sampler2D;
+    // mobile uses 512x512 16-bit depth (8x less VRAM, 4x fewer pixels).
+    const depth = new THREE.DepthTexture(shadowSize, shadowSize, mobile ? THREE.UnsignedShortType : THREE.FloatType);
+    depth.minFilter = depth.magFilter = THREE.NearestFilter;
+    this.shadowRT = new THREE.WebGLRenderTarget(shadowSize, shadowSize, { depthTexture: depth, depthBuffer: true, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     this.shadowCam = new THREE.OrthographicCamera(-SHADOW_EXTENT, SHADOW_EXTENT, SHADOW_EXTENT, -SHADOW_EXTENT, 1, 60);
     this.depthMat = new THREE.MeshBasicMaterial({ colorWrite: false });
     this.shadowScene = new THREE.Scene();
@@ -273,7 +279,12 @@ export class Rider {
   }
 
   /** Render the rider's depth from the sun and publish the matrix the world shaders use. */
-  renderShadow(reversed) {
+  renderShadow(reversed, agl = 0) {
+    // Skip shadow pass when flying high above terrain (shadow fades out by 52 m along light)
+    if (agl > 42) {
+      U.uShadowOn.value = 0;
+      return;
+    }
     const cam = this.shadowCam, s = U.uSunDir.value, p = this.group.position;
     cam.position.copy(p).addScaledVector(s, 30);
     cam.up.set(0, 1, 0);

@@ -357,8 +357,8 @@ export class Shore {
     if (fx < 0) fx = 0; else if (fx > N - 1.001) fx = N - 1.001;
     if (fz < 0) fz = 0; else if (fz > N - 1.001) fz = N - 1.001;
     const ix = fx | 0, iz = fz | 0, tx = fx - ix, tz = fz - iz;
-    const h = T.h, i = iz * N + ix;
-    const a = h[i], b = h[i + 1], c = h[i + N], d = h[i + N + 1];
+    const q = T.q, hMin = T.hMin, hScale = T.hScale, i = iz * N + ix;
+    const a = hMin + q[i] * hScale, b = hMin + q[i + 1] * hScale, c = hMin + q[i + N] * hScale, d = hMin + q[i + N + 1] * hScale;
     let gx, gz, y;
     if ((ix + iz) & 1) {
       if (tx + tz <= 1) { gx = b - a; gz = c - a; y = a + gx * tx + gz * tz; }
@@ -748,7 +748,7 @@ export class Shore {
 
   /** The cell's tide lines (the terrain's own triangles, where the tide marks them) and blobs of shade. */
   _bakeDecals(cell) {
-    const T = this.terrain, N = T.N, h = T.h, D = this.decals;
+    const T = this.terrain, N = T.N, q = T.q, hMin = T.hMin, hScale = T.hScale, D = this.decals;
     const ix0 = cell.cx * 16, iz0 = cell.cz * 16;
     if (ix0 + 16 >= N || iz0 + 16 >= N) return { v0: -1, nv: 0, idx: new Uint32Array(0), vis: true, box: new THREE.Box3() };
     const cellM = T.cell, half = World.half;
@@ -758,7 +758,7 @@ export class Shore {
     let nq = 0;
     for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
       const i = (iz0 + z) * N + ix0 + x;
-      const a = h[i], b = h[i + 1], c = h[i + N], d = h[i + N + 1];
+      const a = hMin + q[i] * hScale, b = hMin + q[i + 1] * hScale, c = hMin + q[i + N] * hScale, d = hMin + q[i + N + 1] * hScale;
       const lo = Math.min(a, b, c, d), hi = Math.max(a, b, c, d);
       // rock and cobbles: the whole band; sand: only where the strand line runs
       // (above the barnacles only bedrock carries anything - lichen, the tar line - so level cobbles are left out)
@@ -819,7 +819,7 @@ export class Shore {
     const pos = D.position, dec = D.aDecal, misc = D.aMisc;
     let v = v0, io = 0, ymin = 1e9, ymax = -1e9;
     const vert = (ix, iz, dx, dz, da, db, kind, str, rad) => {
-      const y = h[iz * N + ix], v3 = v * 3, v4 = v * 4;
+      const y = hMin + q[iz * N + ix] * hScale, v3 = v * 3, v4 = v * 4;
       pos[v3] = (ix + 0.5) * cellM - half; pos[v3 + 1] = y; pos[v3 + 2] = (iz + 0.5) * cellM - half;
       dec[v4] = dx; dec[v4 + 1] = dz; dec[v4 + 2] = da; dec[v4 + 3] = db;
       misc[v4] = kind; misc[v4 + 1] = str; misc[v4 + 2] = rad; misc[v4 + 3] = 0;

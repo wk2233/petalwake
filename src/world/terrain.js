@@ -70,7 +70,7 @@ function pixels(img, size) {
 }
 
 /** Stack material images into a texture array. */
-export async function materialArrays(base) {
+export async function materialArrays(base, { aniso = 8 } = {}) {
   const meta = await (await fetch(`${base}/materials.json`)).json();
   const S = meta.size;
   const L = meta.order.length;
@@ -90,7 +90,7 @@ export async function materialArrays(base) {
     t.generateMipmaps = true;
     t.minFilter = THREE.LinearMipmapLinearFilter;
     t.magFilter = THREE.LinearFilter;
-    t.anisotropy = 8;
+    t.anisotropy = aniso;
     t.needsUpdate = true;
     return t;
   };
@@ -140,8 +140,9 @@ export function makeNoiseTexture() {
 
 export class Terrain {
   /** @param onProgress optional (frac01) while the big island files download */
-  static async load(renderer, base = './assets', onProgress) {
+  static async load(renderer, base = './assets', onProgress, opts = {}) {
     const meta = await (await fetch(`${base}/terrain/meta.json`)).json();
+    const aniso = opts.mobile ? 4 : 8;
     // height map dominates download time; weight progress so the bar keeps moving
     const part = { height: 0, splat: 0, light: 0, tint: 0, mats: 0 };
     const weight = { height: 0.62, splat: 0.12, light: 0.16, tint: 0.05, mats: 0.05 };
@@ -157,51 +158,85 @@ export class Terrain {
       loadImage(`${base}/terrain/splat.png`).then(done('splat')),
       loadImage(`${base}/terrain/light.png`).then(done('light')),
       loadImage(`${base}/terrain/tint.png`).then(done('tint')),
-      materialArrays(`${base}/textures`).then(done('mats')),
+      materialArrays(`${base}/textures`, { aniso }).then(done('mats')),
     ]);
     onProgress?.(1);
-    return new Terrain(renderer, meta, new Uint16Array(buf), splatImg, lightImg, tintImg, mats);
+    return new Terrain(renderer, meta, new Uint16Array(buf), splatImg, lightImg, tintImg, mats, opts);
   }
 
-  constructor(renderer, meta, q, splatImg, lightImg, tintImg, mats) {
+  constructor(renderer, meta, q, splatImg, lightImg, tintImg, mats, opts = {}) {
     this.meta = meta;
     const N = (this.N = meta.n);
+    const mobile = !!opts.mobile;
+    const aniso = mobile ? 4 : 8;
     World.size = meta.world;
     World.half = meta.world / 2;
     World.meta = meta;
     this.cell = meta.cell;
 
-    // ---- heights
-    const h = (this.h = new Float32Array(N * N));
-    const s = (meta.hMax - meta.hMin) / 65535;
-    for (let i = 0; i < h.length; i++) h[i] = meta.hMin + q[i] * s;
-    const ht = new THREE.DataTexture(h, N, N, THREE.RedFormat, THREE.FloatType);
-    ht.internalFormat = 'R32F';
+    // ---- heights: keep uint16 on CPU (saves 64 MB RAM vs Float32Array) and upload R16F to GPU
+    // (R16F is core WebGL2 linear-filterable and cuts height VRAM by 2x on desktop / 8x on mobile).
+    this.q = q;
+    this.hMin = meta.hMin;
+    this.hScale = (meta.hMax - meta.hMin) / 65535;
+    const lut = new Uint16Array(65536);
+    for (let i = 0; i < 65536; i++) lut[i] = THREE.DataUtils.toHalfFloat(this.hMin + i * this.hScale);
+    let htN = N;
+    let hf;
+    if (mobile && N > 2048) {
+      htN = N >> 1;
+      hf = new Uint16Array(htN * htN);
+      for (let z = 0; z < htN; z++) {
+        const r0 = (z << 1) * N, r1 = r0 + N, dst = z * htN;
+        for (let x = 0; x < htN; x++) {
+          const x2 = x << 1;
+          const avg = (q[r0 + x2] + q[r0 + x2 + 1] + q[r1 + x2] + q[r1 + x2 + 1] + 2) >> 2;
+          hf[dst + x] = lut[avg];
+        }
+      }
+    } else {
+      hf = new Uint16Array(N * N);
+      for (let i = 0; i < q.length; i++) hf[i] = lut[q[i]];
+    }
+    const canMipHalf = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float');
+    const ht = new THREE.DataTexture(hf, htN, htN, THREE.RedFormat, THREE.HalfFloatType);
+    ht.internalFormat = 'R16F';
     ht.wrapS = ht.wrapT = THREE.ClampToEdgeWrapping;
     ht.magFilter = THREE.LinearFilter;
-    ht.minFilter = THREE.LinearMipmapLinearFilter;
-    ht.generateMipmaps = true;
+    ht.minFilter = canMipHalf ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
+    ht.generateMipmaps = canMipHalf;
     ht.needsUpdate = true;
     this.heightTex = ht;
 
-    this.splatTex = dataTex(splatImg);
-    this.lightTex = dataTex(lightImg);
+    this.splatTex = dataTex(splatImg, { aniso });
+    this.lightTex = dataTex(lightImg, { aniso });
     this.splatN = splatImg.width;
     this.splat = pixels(splatImg);
 
-    this.tintTex = dataTex(tintImg, { srgb: true });
+    this.tintTex = dataTex(tintImg, { srgb: true, aniso });
     U.uHeightTex.value = ht;
     U.uSplatTex.value = this.splatTex;
     U.uLightTex.value = this.lightTex;
     U.uTintTex.value = this.tintTex;
-    U.uWorld.value.set(meta.world, 1 / meta.world, 1 / N, Math.log2((LEAF / GRID) / meta.cell));
+    const htCell = meta.world / htN;
+    U.uWorld.value.set(meta.world, 1 / meta.world, 1 / htN, Math.log2((LEAF / GRID) / htCell));
     U.uSunDir.value.fromArray(meta.sun).normalize();
 
     this._buildMinMax();
     this._buildMesh(mats);
   }
 
+  /** Toggle fast terrain texture sampling (skips 3-tap stochastic hex blending on mobile). */
+  setFast(on) {
+    if (this.material) this.material.uniforms.uFastTerrain.value = on ? 1 : 0;
+  }
+
   // ------------------------------------------------------------------ CPU queries
+  /** Exact height at sample index i = iz * N + ix. */
+  hAt(i) {
+    return this.hMin + this.q[i] * this.hScale;
+  }
+
   /** Bilinear terrain height at world xz. */
   heightAt(x, z) {
     const N = this.N;
@@ -210,9 +245,9 @@ export class Terrain {
     if (fx < 0) fx = 0; else if (fx > N - 1.001) fx = N - 1.001;
     if (fz < 0) fz = 0; else if (fz > N - 1.001) fz = N - 1.001;
     const ix = fx | 0, iz = fz | 0, tx = fx - ix, tz = fz - iz;
-    const h = this.h, i = iz * N + ix;
-    const a = h[i], b = h[i + 1], c = h[i + N], d = h[i + N + 1];
-    return (a + (b - a) * tx) * (1 - tz) + (c + (d - c) * tx) * tz;
+    const q = this.q, i = iz * N + ix;
+    const a = q[i], b = q[i + 1], c = q[i + N], d = q[i + N + 1];
+    return this.hMin + ((a + (b - a) * tx) * (1 - tz) + (c + (d - c) * tx) * tz) * this.hScale;
   }
 
   /** Surface normal (unit) at world xz, sampled over span metres. */
@@ -267,16 +302,17 @@ export class Terrain {
     this.mm = [];
     const per = LEAF / cell; // samples per leaf side
     const mn0 = new Float32Array(n0 * n0), mx0 = new Float32Array(n0 * n0);
+    const q = this.q, hMin = this.hMin, hScale = this.hScale;
     for (let nz = 0; nz < n0; nz++) {
       for (let nx = 0; nx < n0; nx++) {
-        let lo = 1e9, hi = -1e9;
+        let lo = 65535, hi = 0;
         const z0 = Math.max(0, Math.floor(nz * per) - 1), z1 = Math.min(N - 1, Math.ceil((nz + 1) * per) + 1);
         const x0 = Math.max(0, Math.floor(nx * per) - 1), x1 = Math.min(N - 1, Math.ceil((nx + 1) * per) + 1);
         for (let z = z0; z <= z1; z++) {
           const row = z * N;
-          for (let x = x0; x <= x1; x++) { const v = this.h[row + x]; if (v < lo) lo = v; if (v > hi) hi = v; }
+          for (let x = x0; x <= x1; x++) { const v = q[row + x]; if (v < lo) lo = v; if (v > hi) hi = v; }
         }
-        mn0[nz * n0 + nx] = lo; mx0[nz * n0 + nx] = hi;
+        mn0[nz * n0 + nx] = hMin + lo * hScale; mx0[nz * n0 + nx] = hMin + hi * hScale;
       }
     }
     this.mm.push({ n: n0, mn: mn0, mx: mx0 });
@@ -319,6 +355,7 @@ export class Terrain {
         uMean: { value: mats.mean },
         uGrassFade: { value: new THREE.Vector2(60, 150) },
         uClipY: { value: 0 },
+        uFastTerrain: { value: 0 },
       },
       vertexShader: VERT,
       fragmentShader: FRAG,
@@ -444,6 +481,7 @@ uniform sampler2DArray uMatN;
 uniform vec3 uMean[8];
 uniform vec2 uGrassFade;
 uniform float uClipY;      // 1 in the water-reflection pass: drop everything below sea level
+uniform float uFastTerrain;
 uniform sampler2D uTintTex;
 ${NOISE}
 ${NOISE_TEX}
@@ -472,6 +510,7 @@ Mat mixMat(Mat a, Mat b, float t){
 // a tuft comes whole from one copy and the seams run along the gaps between them. The tile never
 // lines up with itself, however far out you look.
 Mat sampS(float layer, vec2 uv, vec2 dx, vec2 dy){
+  if (uFastTerrain > 0.5) return samp(layer, uv, dx, dy);
   vec2 st = uv * 2.5;
   vec2 sk = vec2(st.x - 0.57735027 * st.y, 1.15470054 * st.y);
   vec2 id = floor(sk), f = sk - id;
@@ -543,9 +582,12 @@ void main(){
   // ---- meadow floor
   vec2 gUV = P.xz / 2.3;
   Mat mg = samp(L_GROUND, gUV, dPx.xz / 2.3, dPy.xz / 2.3);
-  Mat mg2 = sampS(L_GROUND, P.xz / 9.7 + 0.37, dPx.xz / 9.7, dPy.xz / 9.7);
   vec3 tint = meadowTint(P.xz, wet);
-  vec3 gDetail = mix(mg.c / uMean[3], mg2.c / uMean[3], 0.45);
+  vec3 gDetail = mg.c / uMean[3];
+  if (uFastTerrain < 0.5) {
+    Mat mg2 = sampS(L_GROUND, P.xz / 9.7 + 0.37, dPx.xz / 9.7, dPy.xz / 9.7);
+    gDetail = mix(gDetail, mg2.c / uMean[3], 0.45);
+  }
   // close up we look between the blades at shaded thatch; far away this stands in for the whole sward
   // grass clinging to steep ground and ledges is short, wind-burnt and darker
   float steepK = max(smoothstep(0.06, 0.24, slope), smoothstep(0.25, 0.8, cliffy) * 0.85);
@@ -621,10 +663,12 @@ void main(){
     float unit = smoothstep(0.44, 0.56, unitN);
     Mat cx = samp(L_CLIFF, uvx / S1, dxx / S1, dyx / S1);
     Mat cz = samp(L_CLIFF, uvz / S1, dxz / S1, dyz / S1);
-    Mat cx2 = samp(L_CLIFF, uvx / S2 + 0.31, dxx / S2, dyx / S2);
-    Mat cz2 = samp(L_CLIFF, uvz / S2 + 0.31, dxz / S2, dyz / S2);
-    cx = mixMat(cx, cx2, 0.35 + 0.45 * farK);
-    cz = mixMat(cz, cz2, 0.35 + 0.45 * farK);
+    if (uFastTerrain < 0.5) {
+      Mat cx2 = samp(L_CLIFF, uvx / S2 + 0.31, dxx / S2, dyx / S2);
+      Mat cz2 = samp(L_CLIFF, uvz / S2 + 0.31, dxz / S2, dyz / S2);
+      cx = mixMat(cx, cx2, 0.35 + 0.45 * farK);
+      cz = mixMat(cz, cz2, 0.35 + 0.45 * farK);
+    }
     Mat sx = sampS(L_ROCK, uvx / S3, dxx / S3, dyx / S3);
     Mat sz = sampS(L_ROCK, uvz / S3, dxz / S3, dyz / S3);
     Mat ry = sampS(L_ROCK, P.xz / 5.2, dPx.xz / 5.2, dPy.xz / 5.2);
@@ -684,9 +728,19 @@ void main(){
   float paved = 0.0;
   float pave = max(town.r, max(town.g, town.b));
   if (pave > 0.004){
-    Mat mc = sampS(L_COBBLE, P.xz / 2.8, dPx.xz / 2.8, dPy.xz / 2.8);
-    Mat mf = sampS(L_FLAG, P.xz / 3.6, dPx.xz / 3.6, dPy.xz / 3.6);
-    Mat mp = mixMat(mc, mf, saturate(town.g / max(town.r + town.g, 1e-3)));
+    float flagW = saturate(town.g / max(town.r + town.g, 1e-3));
+    bool needCobble = (town.r + town.b > 0.004) || (flagW < 0.999);
+    Mat mc;
+    if (needCobble) {
+      mc = sampS(L_COBBLE, P.xz / 2.8, dPx.xz / 2.8, dPy.xz / 2.8);
+    } else {
+      mc = sampS(L_FLAG, P.xz / 3.6, dPx.xz / 3.6, dPy.xz / 3.6);
+    }
+    Mat mp = mc;
+    if (needCobble && town.g > 0.004 && flagW > 0.001) {
+      Mat mf = sampS(L_FLAG, P.xz / 3.6, dPx.xz / 3.6, dPy.xz / 3.6);
+      mp = mixMat(mc, mf, flagW);
+    }
     // bare earth: the cobble's grit without its colour
     float earth = saturate(town.b / max(pave, 1e-3));
     mp.c = mix(mp.c * vec3(0.86, 0.82, 0.76), vec3(0.36, 0.295, 0.205) * (0.72 + 0.5 * mc.h) * (0.85 + 0.3 * nzB.r), earth);

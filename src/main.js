@@ -87,6 +87,7 @@ const QUALITY_PRESETS = {
     reflection: false,
     shadows: false,
     protectScale: false,
+    fastTerrain: true,
     params: { blur: 0, bloom: 0.04, rays: 0, distortion: 0, fringe: 0, vignette: 0.22 },
   },
   medium: {
@@ -101,6 +102,7 @@ const QUALITY_PRESETS = {
     reflection: false,
     shadows: false,
     protectScale: false,
+    fastTerrain: true,
     params: { blur: 0, bloom: 0.06, rays: 0, distortion: 0, fringe: 0, vignette: 0.22 },
   },
   // “原版观感”: keep sharpness + meadow/wake; drop reflection / heavy lens (biggest mobile killers)
@@ -111,11 +113,12 @@ const QUALITY_PRESETS = {
     scales: [1, 0.92],
     scaleIndex: 0,
     samples: 0,
-    lite: true,          // fewer bloom mips — cheaper than full desktop stack
+    lite: true,          // quarter-res 3-level bloom + direct overlay pass (no compRT)
     meadow: 'original',
     reflection: false,   // planar reflection ≈ second terrain pass
     shadows: false,
     protectScale: true,  // resist auto downscale so it stays sharp
+    fastTerrain: true,   // single-tap sharp terrain sampling (3x faster on cliffs/meadows)
     params: { blur: 0, bloom: 0.07, rays: 0, distortion: 0, fringe: 0, vignette: 0.2 },
   },
   high: {
@@ -130,6 +133,7 @@ const QUALITY_PRESETS = {
     reflection: !mobile, // desktop can try reflection; phones skip
     shadows: false,
     protectScale: false,
+    fastTerrain: mobile,
     params: { blur: 0, bloom: 0.085, rays: mobile ? 0 : 0.35, distortion: mobile ? 0 : 0.06, fringe: mobile ? 0 : 0.001, vignette: 0.24 },
   },
 };
@@ -178,6 +182,7 @@ function applyQuality(name, { resizeNow = true, toastMsg = false } = {}) {
   game.protectScale = !!preset.protectScale;
   auto.hold = preset.protectScale ? 4 : 2;
 
+  if (game.terrain?.setFast) game.terrain.setFast(!!preset.fastTerrain);
   if (game.meadow) {
     const meadowQ = params.get('q') || preset.meadow;
     if (game.meadow.quality !== meadowQ) game.meadow.setQuality(meadowQ);
@@ -262,15 +267,16 @@ async function boot() {
   U.uTownMask1.value = blank;
 
   setLoad(0.04, '正在下载岛屿数据…');
-  const riderLoad = Rider.load(renderer).catch((e) => { console.error(e); throw e; });
+  const riderLoad = Rider.load(renderer, './assets/models', { mobile }).catch((e) => { console.error(e); throw e; });
   // props / towns are heavy; soft-fail so a dropped tunnel still lets you fly the island
   const propsLoad = Props.load().catch((e) => (console.warn('props skipped', e), null));
-  const townLoad = Town.load(renderer).catch((e) => (console.warn('town skipped', e), null));
+  const townLoad = Town.load(renderer, './assets', { mobile }).catch((e) => (console.warn('town skipped', e), null));
   // height.u16 ≈ 32MB — without per-byte progress the bar sits still for a long time
   const terrain = (game.terrain = await Terrain.load(renderer, './assets', (p) => {
     const pct = Math.round(p * 100);
     setLoad(0.04 + 0.34 * p, `正在下载岛屿数据… ${pct}%`);
-  }));
+  }, { mobile }));
+  terrain.setFast(!!QUALITY_PRESETS[game.quality]?.fastTerrain);
   terrain.mainView.mesh.renderOrder = 500;
   world.add(terrain.mainView.mesh);
   await tick();
@@ -291,7 +297,7 @@ async function boot() {
   sky.cloudTex.value = clouds.texture;
   sky.cloudOn.value = 1;
 
-  const water = (game.water = new Water(sky));
+  const water = (game.water = new Water(sky, { mobile }));
   // planar reflection is expensive; only when the chosen quality asks for it
   if (game.wantReflection) {
     try { water.setupReflection(renderer, terrain); } catch (e) { console.warn(e); }
@@ -328,7 +334,7 @@ async function boot() {
   vortex.river = river;
   game.wake = new Wake(renderer, vortex);
   game.strip = new Strip(renderer, vortex);
-  const fx = (game.fx = new WindFX(terrain, noise, pipeline.uDepth));
+  const fx = (game.fx = new WindFX(terrain, noise, pipeline.uDepth, pipeline.uSoftDepth));
   fx.vortex = vortex;
   fx.strip = game.strip;
   pipeline.overlay.add(fx.group);
@@ -577,7 +583,7 @@ function render(dt) {
   if (!pipeline.sceneRT) { resize(); if (!pipeline.sceneRT) return; }
   camera.updateMatrixWorld();
   U.uCamPos.value.copy(camera.position);
-  game.rider.renderShadow(pipeline.reversed);
+  game.rider.renderShadow(pipeline.reversed, game.flight.agl);
   if (game.wantReflection) game.water.renderReflection(camera, pipeline.size);
   else if (game.water?.reflOn) game.water.reflOn.value = 0;
   game.terrain.select(game.terrain.mainView, camera);

@@ -28,15 +28,23 @@ export function petalColor(s, r) {
 }
 
 const FX_RATE = { low: 0.32, medium: 0.55, original: 0.78, high: 1 };
+// Soft active-particle caps keep CPU particle loops fast on mobile / no-JIT engines while
+// preserving dense petal wakes on original/high.
+const FX_LIMITS = {
+  low: { flakes: 1400, sprites: 800 },
+  medium: { flakes: 2400, sprites: 1400 },
+  original: { flakes: 3600, sprites: 2000 },
+  high: { flakes: 9000, sprites: 5200 },
+};
 
 export class WindFX {
-  constructor(terrain, noise, depthUniform) {
+  constructor(terrain, noise, depthUniform, softDepthUniform = { value: 1 }) {
     this.terrain = terrain;
     this.noise = noise;
-    // Pool sized for “original” look; spawn rate follows the graphics preset (not merely touch device).
+    // Pool sized for “original” look; spawn rate and active cap follow the graphics preset.
     this.rate = 1;
     this.flakes = new Flakes(9000);
-    this.sprites = new Sprites(depthUniform, 5200);
+    this.sprites = new Sprites(depthUniform, 5200, softDepthUniform);
     this.ribbons = [new Ribbon(36, 0.7), new Ribbon(36, 0.7)];
     this.group = new THREE.Group();
     this.group.add(this.flakes.mesh, this.sprites.mesh, this.ribbons[0].mesh, this.ribbons[1].mesh);
@@ -60,9 +68,12 @@ export class WindFX {
     };
   }
 
-  /** Throttle spawn rate to match the graphics preset (pools stay large enough for original). */
+  /** Throttle spawn rate and active cap to match the graphics preset. */
   setQuality(name) {
     this.rate = FX_RATE[name] ?? FX_RATE.medium;
+    const lim = FX_LIMITS[name] || FX_LIMITS.medium;
+    this.flakes.limit = Math.min(this.flakes.max, lim.flakes);
+    this.sprites.limit = Math.min(this.sprites.max, lim.sprites);
   }
 
   // ------------------------------------------------------------------ fields

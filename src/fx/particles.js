@@ -14,6 +14,7 @@ export const SPR = { BLOB: 0, DROP: 1, PUFF: 2, STREAK: 3 };
 export class Flakes {
   constructor(max = 12000) {
     this.max = max;
+    this.limit = max;
     this.count = 0;
     this.pos = new Float32Array(max * 3);
     this.vel = new Float32Array(max * 3);
@@ -154,7 +155,7 @@ export class Flakes {
 
   /** Returns the slot index, or -1 when full. */
   spawn(x, y, z, vx, vy, vz, kind, size, r, g, b, life, lit = 1, aspect = 0.6) {
-    if (this.count >= this.max) return -1;
+    if (this.count >= this.limit || this.count >= this.max) return -1;
     const i = this.count++;
     const i3 = i * 3, i4 = i * 4;
     this.pos[i3] = x; this.pos[i3 + 1] = y; this.pos[i3 + 2] = z;
@@ -281,8 +282,9 @@ export class Flakes {
 
 // ======================================================================================= sprites
 export class Sprites {
-  constructor(depthUniform, max = 6000) {
+  constructor(depthUniform, max = 6000, softDepthUniform = { value: 1 }) {
     this.max = max;
+    this.limit = max;
     this.count = 0;
     this.pos = new Float32Array(max * 3);
     this.vel = new Float32Array(max * 3);
@@ -314,6 +316,7 @@ export class Sprites {
       uniforms: {
         ...shared(...SKY_UNIFORMS, 'uTime', 'uNoiseTex'),
         tDepth: depthUniform,
+        uSoftDepth: softDepthUniform,
         uCamVel: { value: this.camVel },
         uDepth: { value: new THREE.Vector3(0.3, 60000, 0) },   // near, far, reversed
         uRes: { value: new THREE.Vector2(1, 1) },
@@ -359,6 +362,7 @@ export class Sprites {
         varying float vSize;
         varying vec3 vWorld;
         uniform sampler2D tDepth;
+        uniform float uSoftDepth;
         uniform sampler2D uNoiseTex;
         uniform vec3 uDepth;
         uniform vec2 uRes;
@@ -384,9 +388,12 @@ export class Sprites {
             float n = texture(uNoiseTex, q * 0.42).r * 0.65 + texture(uNoiseTex, q * 1.3 + 0.3).g * 0.35;
             a = (1.0 - smoothstep(0.10, 0.92, r2 * 1.25 + (n - 0.5) * 0.7)) * (0.55 + 0.9 * n) * (1.0 - smoothstep(0.62, 0.98, r2));
           } else a = exp(-vUv.x * vUv.x * 9.0) * pow(max(1.0 - vUv.y * vUv.y, 0.0), 1.5);          // wind streak
-          // soft where it meets the world
-          float scene = viewZ(texture(tDepth, gl_FragCoord.xy / uRes).r);
-          float soft = clamp((scene - vViewZ) / max(vMisc.w, 0.02), 0.0, 1.0);
+          // soft where it meets the world (skipped in direct-overlay mode to avoid FBO feedback loop)
+          float soft = 1.0;
+          if (uSoftDepth > 0.5) {
+            float scene = viewZ(texture(tDepth, gl_FragCoord.xy / uRes).r);
+            soft = clamp((scene - vViewZ) / max(vMisc.w, 0.02), 0.0, 1.0);
+          }
           // big soft things dissolve well before they reach the lens (the wake carries them toward it)
           float nearFade = smoothstep(0.35, 1.2 + vSize * 1.5, vViewZ);
           a *= vCol.a * soft * nearFade;
@@ -411,7 +418,7 @@ export class Sprites {
   }
 
   spawn(x, y, z, vx, vy, vz, o) {
-    if (this.count >= this.max) return -1;
+    if (this.count >= this.limit || this.count >= this.max) return -1;
     const i = this.count++, i3 = i * 3;
     this.pos[i3] = x; this.pos[i3 + 1] = y; this.pos[i3 + 2] = z;
     this.vel[i3] = vx; this.vel[i3 + 1] = vy; this.vel[i3 + 2] = vz;

@@ -50,7 +50,17 @@ export class Pipeline {
 
     const depthU = { value: null };
     this.uDepth = depthU;
+    this.uSoftDepth = { value: 1 };
     this.uScene = { value: null };
+    this._sceneDepth = null;
+    this._dummyTex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+    this._dummyTex.needsUpdate = true;
+    this._needComp = false;
+    this._needRays = false;
+    this._builtLite = false;
+    this._lastW = 0;
+    this._lastH = 0;
+    this._lastDpr = 1;
 
     this.blurMat = pass(BLUR_FRAG, {
       tColor: this.uScene,
@@ -87,11 +97,20 @@ export class Pipeline {
     this.fade = 1;
   }
 
-  setSize(w, h, pixelRatio) {
+  setSize(w, h, pixelRatio, force = false) {
+    this._lastW = w;
+    this._lastH = h;
+    this._lastDpr = pixelRatio;
     const W = Math.max(8, Math.round(w * pixelRatio * this.scale));
     const H = Math.max(8, Math.round(h * pixelRatio * this.scale));
-    if (W === this.size.x && H === this.size.y) return;
+    const needComp = this.params.blur > 0.001;
+    const needRays = this.params.rays > 0.001;
+    if (!force && this.sceneRT && W === this.size.x && H === this.size.y
+      && needComp === this._needComp && needRays === this._needRays && this.lite === this._builtLite) return;
     this.size.set(W, H);
+    this._needComp = needComp;
+    this._needRays = needRays;
+    this._builtLite = this.lite;
     this.dispose();
     const depth = new THREE.DepthTexture(W, H, THREE.FloatType);
     depth.format = THREE.DepthFormat;
@@ -100,26 +119,30 @@ export class Pipeline {
       type: THREE.HalfFloatType, format: THREE.RGBAFormat, samples, depthBuffer: true, depthTexture: depth,
       minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false,
     });
-    // second target: blurred world + sharp rider/particles (own depth buffer for the rider's self-occlusion)
-    this.compRT = new THREE.WebGLRenderTarget(W, H, {
+    // second target only when camera motion blur is enabled; when blur=0, overlay composites directly onto sceneRT
+    this.compRT = needComp ? new THREE.WebGLRenderTarget(W, H, {
       type: THREE.HalfFloatType, format: THREE.RGBAFormat, samples, depthBuffer: true,
       minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false,
-    });
+    }) : null;
     this.bloom = [];
-    let bw = W >> 1, bh = H >> 1;
-    const bloomLevels = this.lite ? 4 : 7;
+    // lite mode starts bloom at quarter-res (75% less fill-rate on mobile) with 3 pyramid levels
+    let bw = this.lite ? (W >> 2) : (W >> 1);
+    let bh = this.lite ? (H >> 2) : (H >> 1);
+    const bloomLevels = this.lite ? 3 : 7;
     for (let i = 0; i < bloomLevels && bw > 4 && bh > 4; i++) {
       this.bloom.push(new THREE.WebGLRenderTarget(bw, bh, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter }));
       bw >>= 1; bh >>= 1;
     }
     this.bloomUp = this.bloom.slice(0, -1).map((rt) => rt.clone());
-    this.raysRT = new THREE.WebGLRenderTarget(W >> 1, H >> 1, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    this.raysRT = needRays ? new THREE.WebGLRenderTarget(W >> 1, H >> 1, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter }) : null;
+    this._sceneDepth = depth;
     this.uDepth.value = depth;
     this.uScene.value = this.sceneRT.texture;
   }
 
   dispose() {
     for (const rt of [this.sceneRT, this.compRT, this.raysRT, ...(this.bloom || []), ...(this.bloomUp || [])]) rt?.dispose();
+    this.sceneRT = this.compRT = this.raysRT = null;
   }
 
   _blit(mat, target) {
@@ -134,6 +157,11 @@ export class Pipeline {
    */
   render(world, camera, dt) {
     const r = this.renderer, p = this.params;
+    const useBlur = p.blur > 0.001;
+    const useRays = p.rays > 0.001;
+    if ((useBlur && !this.compRT) || (useRays && !this.raysRT)) {
+      if (this._lastW > 0 && this._lastH > 0) this.setSize(this._lastW, this._lastH, this._lastDpr, true);
+    }
     camera.updateMatrixWorld();
     this.viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.invViewProj.copy(this.viewProj).invert();
@@ -142,38 +170,62 @@ export class Pipeline {
     r.setRenderTarget(this.sceneRT);
     r.render(world, camera);
 
-    // 2 + 3. motion-blurred world, then the sharp layer, in one pass
-    const shutter = dt > 0 ? Math.min((1 / 60) / dt, 2.0) : 1.0; // constant apparent streak length regardless of frame rate
-    this.blurMat.uniforms.uStrength.value = this.hasPrev ? p.blur * 0.62 * shutter : 0;
-    r.setRenderTarget(this.compRT);
-    r.render(this.overlay, camera);
+    // 2 + 3. motion-blurred world + sharp overlay, or direct overlay onto sceneRT when blur is off
+    let colorTex;
+    if (useBlur && this.compRT) {
+      const shutter = dt > 0 ? Math.min((1 / 60) / dt, 2.0) : 1.0; // constant apparent streak length regardless of frame rate
+      this.blurQuad.visible = true;
+      this.blurMat.uniforms.uStrength.value = this.hasPrev ? p.blur * 0.62 * shutter : 0;
+      this.uDepth.value = this._sceneDepth;
+      this.uSoftDepth.value = 1;
+      r.setRenderTarget(this.compRT);
+      r.render(this.overlay, camera);
+      colorTex = this.compRT.texture;
+    } else {
+      // Composite rider + particles straight onto sceneRT using its existing depth buffer:
+      // saves a full-screen HalfFloat RT and full-screen gl_FragDepth copy pass on mobile.
+      // Swap uDepth to a dummy texture during this pass to avoid a WebGL2 FBO feedback loop.
+      this.blurQuad.visible = false;
+      this.uDepth.value = this._dummyTex;
+      this.uSoftDepth.value = 0;
+      const prevClear = r.autoClear;
+      r.autoClear = false;
+      r.setRenderTarget(this.sceneRT);
+      r.render(this.overlay, camera);
+      r.autoClear = prevClear;
+      this.uDepth.value = this._sceneDepth;
+      colorTex = this.sceneRT.texture;
+    }
 
     // 4. bloom
-    let src = this.compRT.texture;
-    for (let i = 0; i < this.bloom.length; i++) {
-      const rt = this.bloom[i];
-      this.downMat.uniforms.tColor.value = src;
-      this.downMat.uniforms.uTexel.value.set(1 / (rt.width * 2), 1 / (rt.height * 2));
-      this.downMat.uniforms.uFirst.value = i === 0 ? 1 : 0;
-      this._blit(this.downMat, rt);
-      src = rt.texture;
-    }
-    for (let i = this.bloom.length - 2; i >= 0; i--) {
-      const rt = this.bloomUp[i];
-      this.upMat.uniforms.tColor.value = src;
-      this.upMat.uniforms.tAdd.value = this.bloom[i].texture;
-      this.upMat.uniforms.uTexel.value.set(1 / rt.width, 1 / rt.height);
-      this._blit(this.upMat, rt);
-      src = rt.texture;
+    let src = this._dummyTex;
+    if (p.bloom > 0.001 && this.bloom.length > 0) {
+      src = colorTex;
+      for (let i = 0; i < this.bloom.length; i++) {
+        const rt = this.bloom[i];
+        this.downMat.uniforms.tColor.value = src;
+        this.downMat.uniforms.uTexel.value.set(1 / (rt.width * 2), 1 / (rt.height * 2));
+        this.downMat.uniforms.uFirst.value = i === 0 ? 1 : 0;
+        this._blit(this.downMat, rt);
+        src = rt.texture;
+      }
+      for (let i = this.bloom.length - 2; i >= 0; i--) {
+        const rt = this.bloomUp[i];
+        this.upMat.uniforms.tColor.value = src;
+        this.upMat.uniforms.tAdd.value = this.bloom[i].texture;
+        this.upMat.uniforms.uTexel.value.set(1 / rt.width, 1 / rt.height);
+        this._blit(this.upMat, rt);
+        src = rt.texture;
+      }
     }
 
     // 5. god rays from the sun's screen position (skipped on lite / rays=0)
-    if (p.rays > 0.001 && this.raysRT) {
+    if (useRays && this.raysRT) {
       const sun = this._sun || (this._sun = new THREE.Vector3());
       sun.copy(U.uSunDir.value).multiplyScalar(1e5).add(camera.position).project(camera);
       const camDir = camera.getWorldDirection(this._cd || (this._cd = new THREE.Vector3()));
       const facing = camDir.dot(U.uSunDir.value);
-      this.raysMat.uniforms.tColor.value = this.compRT.texture;
+      this.raysMat.uniforms.tColor.value = colorTex;
       this.raysMat.uniforms.uSun.value.set(sun.x * 0.5 + 0.5, sun.y * 0.5 + 0.5, Math.max(0, (facing - 0.15) / 0.85));
       this.raysMat.uniforms.uAspect.value = this.size.x / this.size.y;
       this._blit(this.raysMat, this.raysRT);
@@ -181,9 +233,9 @@ export class Pipeline {
 
     // 6. lens + grade
     const f = this.finalMat.uniforms;
-    f.tColor.value = this.compRT.texture;
+    f.tColor.value = colorTex;
     f.tBloom.value = src;
-    f.tRays.value = this.raysRT.texture;
+    f.tRays.value = (useRays && this.raysRT) ? this.raysRT.texture : this._dummyTex;
     f.uExposure.value = p.exposure;
     f.uBloom.value = p.bloom;
     f.uDistort.value = p.distortion;
@@ -365,19 +417,22 @@ vec2 lens(vec2 uv, float k){
 }
 void main(){
   float k = uDistort * (1.0 + 0.6 * uSpeed);
-  vec2 uv = lens(vUv, k);
+  vec2 uv = k > 0.0001 ? lens(vUv, k) : vUv;
   vec2 c = vUv - 0.5;
   float r = length(c * vec2(uRes.x / uRes.y, 1.0)) / (0.5 * length(vec2(uRes.x / uRes.y, 1.0)));
-  // chromatic fringe grows toward the edges and with speed
-  vec2 dir = c * uFringe * (0.5 + 1.6 * uSpeed) * (0.25 + r * r * 3.0);
   vec3 col;
-  col.r = texture(tColor, lens(vUv + dir, k)).r;
-  col.g = texture(tColor, uv).g;
-  col.b = texture(tColor, lens(vUv - dir, k)).b;
+  if (uFringe > 0.00001) {
+    // chromatic fringe grows toward the edges and with speed
+    vec2 dir = c * uFringe * (0.5 + 1.6 * uSpeed) * (0.25 + r * r * 3.0);
+    col.r = texture(tColor, k > 0.0001 ? lens(vUv + dir, k) : (vUv + dir)).r;
+    col.g = texture(tColor, uv).g;
+    col.b = texture(tColor, k > 0.0001 ? lens(vUv - dir, k) : (vUv - dir)).b;
+  } else {
+    col = texture(tColor, uv).rgb;
+  }
   if (any(isnan(col)) || any(isinf(col))) col = vec3(0.0);
-  vec3 bloom = texture(tBloom, uv).rgb;
-  col += bloom * uBloom;
-  col += texture(tRays, uv).rgb * uRays * uSunColor * 0.085;
+  if (uBloom > 0.001) col += texture(tBloom, uv).rgb * uBloom;
+  if (uRays > 0.001) col += texture(tRays, uv).rgb * uRays * uSunColor * 0.085;
   col *= uExposure;
   // vignette (natural cos^4-ish falloff)
   float v = 1.0 - uVignette * smoothstep(0.25, 1.15, r) * (0.75 + 0.25 * r);

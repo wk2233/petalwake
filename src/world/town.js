@@ -19,10 +19,12 @@ const NEAR = 135, MID = 560;       // metres: beyond NEAR the finest detail goes
 const MAX_TOWNS = 2;               // shadow maps the world shaders can read
 
 export class Town {
-  static async load(renderer, base = './assets') {
+  static async load(renderer, base = './assets', opts = {}) {
+    const mobile = !!opts.mobile;
+    const aniso = mobile ? 4 : 8;
     let index;
     try { index = await fetch(`${base}/town/index.json`).then((r) => (r.ok ? r.json() : null)); } catch { index = null; }
-    const town = new Town(renderer);
+    const town = new Town(renderer, opts);
     // the ground masks (paving, cleared ground) belong to the terrain's fit and stand even with no buildings
     let masks = null;
     try { masks = await fetch(`${base}/town/masks.json`).then((r) => (r.ok ? r.json() : null)); } catch { masks = null; }
@@ -32,7 +34,7 @@ export class Town {
       U[`uTownRect${i}`].value.set(m.x0, m.z0, 1 / m.w, 1 / m.h);
     }));
     if (!index || !index.towns.length) return town;
-    const [mats, tiles] = await Promise.all([materialArrays(`${base}/town/tex`), fetch(`${base}/town/tex/materials.json`).then((r) => r.json())]);
+    const [mats, tiles] = await Promise.all([materialArrays(`${base}/town/tex`, { aniso }), fetch(`${base}/town/tex/materials.json`).then((r) => r.json())]);
     town._material(mats, tiles);
     await Promise.all(index.towns.map(async (t) => {
       const [meta, buf] = await Promise.all([fetch(`${base}/town/${t.id}.json`).then((r) => r.json()), fetch(`${base}/town/${t.id}.bin`).then((r) => r.arrayBuffer())]);
@@ -41,8 +43,9 @@ export class Town {
     return town;
   }
 
-  constructor(renderer) {
+  constructor(renderer, opts = {}) {
     this.renderer = renderer;
+    this.mobile = !!opts.mobile;
     this.group = new THREE.Group();
     this.chunks = [];
     this.spinners = [];
@@ -148,8 +151,8 @@ export class Town {
     const keepShadow = r.shadowMap.enabled;
     r.shadowMap.enabled = false;
     biggest.forEach((t, i) => {
-      const S = t.shadowSize;
-      const depth = new THREE.DepthTexture(S, S, THREE.FloatType);
+      const S = this.mobile ? Math.min(t.shadowSize, 1024) : t.shadowSize;
+      const depth = new THREE.DepthTexture(S, S, this.mobile ? THREE.UnsignedShortType : THREE.FloatType);
       depth.minFilter = depth.magFilter = THREE.NearestFilter;
       const rt = new THREE.WebGLRenderTarget(S, S, { depthTexture: depth, depthBuffer: true, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
       const c = t.box.getCenter(new THREE.Vector3());

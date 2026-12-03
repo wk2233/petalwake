@@ -61,7 +61,7 @@ vec3 gerstner(vec2 xz, float t, float amp, out vec3 nrm, out float fold){
 }
 `;
 
-export function makeWaveNormalTexture() {
+export function makeWaveNormalTexture(aniso = 8) {
   // tileable ripple field: slopes in RG, height in B, a second decorrelated height in A
   const S = 256;
   const data = new Uint8Array(S * S * 4);
@@ -99,19 +99,22 @@ export function makeWaveNormalTexture() {
   t.generateMipmaps = true;
   t.minFilter = THREE.LinearMipmapLinearFilter;
   t.magFilter = THREE.LinearFilter;
-  t.anisotropy = 8;
+  t.anisotropy = aniso;
   t.needsUpdate = true;
   return t;
 }
 
 export class Water {
-  constructor(sky) {
-    // radial grid: dense underfoot, stretching to the horizon
-    const RINGS = 230, SEGS = 256;
+  constructor(sky, opts = {}) {
+    const mobile = !!opts.mobile;
+    // radial grid: dense underfoot, stretching to the horizon (4x lighter vertex grid on mobile)
+    const RINGS = mobile ? 120 : 230;
+    const SEGS = mobile ? 128 : 256;
+    const BASE = mobile ? 1.073 : 1.037;
     const pos = new Float32Array((RINGS + 1) * SEGS * 3);
     let k = 0;
     for (let i = 0; i <= RINGS; i++) {
-      const r = i === RINGS ? 60000 : 5.5 * (Math.pow(1.037, i) - 1);
+      const r = i === RINGS ? 60000 : 5.5 * (Math.pow(BASE, i) - 1);
       for (let j = 0; j < SEGS; j++) {
         const a = ((j + (i & 1) * 0.5) / SEGS) * Math.PI * 2;
         pos[k++] = Math.cos(a) * r; pos[k++] = 0; pos[k++] = Math.sin(a) * r;
@@ -137,7 +140,7 @@ export class Water {
         uWaveB: { value: WAVES.map((w) => new THREE.Vector4(w.w, w.steep, w.ph, 0)) },
         uSea: SEA_STATE,
         uCenter: { value: new THREE.Vector2() },
-        uRipple: { value: makeWaveNormalTexture() },
+        uRipple: { value: makeWaveNormalTexture(mobile ? 4 : 8) },
         uCloudTex: sky.cloudTex,
         uCloudOn: sky.cloudOn,
         uReflTex: this.reflTex,
@@ -263,6 +266,10 @@ ${SHADOW}
 
 void main(){
   vec3 P = vWorld;
+  // Early-discard ocean pixels far inland before running 8-wave Gerstner and ripple lookups
+  vec4 light = texture(uLightTex, worldUV(P.xz));
+  float off = shoreDist(light.b);
+  if (off < -30.0) discard;                                    // the sea does not run under the land
   vec3 toCam = uCamPos - P;
   float dist = length(toCam);
   vec3 V = toCam / dist;
@@ -288,9 +295,12 @@ void main(){
   float paws = ntex(P.xz * 0.045 + w1 * uTime * 0.9).r * 0.6 + ntex(P.xz * 0.013 - w1.yx * uTime * 0.25).b * 0.4;
   float chop = (0.30 + 0.55 * smoothstep(0.0, 0.8, vAmp)) * mix(0.35, 1.45, smoothstep(0.30, 0.70, paws));
   // the wake vortices rake the surface: two lanes of tight, hurried ripples spreading behind the broom
-  vec4 r4 = texture(uRipple, P.xz / 2.3 + vec2(uTime * 0.31, -uTime * 0.23));
-  vec4 r5 = texture(uRipple, P.xz.yx / 1.1 - vec2(uTime * 0.43, uTime * 0.37) + 0.6);
-  vec2 ruffle = ((r4.xy - 0.5) * 1.3 + (r5.yx - 0.5) * 0.9) * smoothstep(0.12, 1.0, gale) * 1.7;
+  vec2 ruffle = vec2(0.0);
+  if (gale > 0.12) {
+    vec4 r4 = texture(uRipple, P.xz / 2.3 + vec2(uTime * 0.31, -uTime * 0.23));
+    vec4 r5 = texture(uRipple, P.xz.yx / 1.1 - vec2(uTime * 0.43, uTime * 0.37) + 0.6);
+    ruffle = ((r4.xy - 0.5) * 1.3 + (r5.yx - 0.5) * 0.9) * smoothstep(0.12, 1.0, gale) * 1.7;
+  }
   vec3 N = normalize(n + vec3(rip.x, 0.0, rip.y) * chop * (0.35 + 0.65 * rippleFade) + vec3(ruffle.x, 0.0, ruffle.y));
   // looking along the surface the micro-normals average out
   float graze = 1.0 - saturate(dot(V, vec3(0.0, 1.0, 0.0)));
@@ -299,9 +309,6 @@ void main(){
   vec2 refr = P.xz - N.xz * 2.5;
   float bedH = terrainH(refr);
   float depth = max(P.y - bedH, 0.0);
-  vec4 light = texture(uLightTex, worldUV(P.xz));
-  float off = shoreDist(light.b);
-  if (off < -30.0) discard;                                    // the sea does not run under the land
   float cliffy = light.a;
   float cs = cloudShadow(P.xz, uTime);
   float sunVis = light.r * cs * riderShadow(P);
