@@ -28,7 +28,9 @@ export class Wake {
     this.size = size;
     this.extent = extent;
     this.texel = extent / size;
-    const opt = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping };
+    const gl = renderer.getContext();
+    const hasHalfRT = Boolean(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
+    const opt = { type: hasHalfRT ? THREE.HalfFloatType : THREE.UnsignedByteType, format: THREE.RGBAFormat, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping };
     this.a = new THREE.WebGLRenderTarget(size, size, opt);
     this.b = new THREE.WebGLRenderTarget(size, size, opt);
     this.vel = new THREE.WebGLRenderTarget(size, size, opt);

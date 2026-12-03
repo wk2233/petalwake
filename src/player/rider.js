@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { U } from '../core/ctx.js';
+import { fetchGunzipProgress } from '../world/terrain.js';
 
 const SCALE = 1.28;
 const SHADOW_SIZE = 1024;
@@ -15,10 +16,12 @@ const STAND_HEIGHT = 2.05; // boots to hat tip, if the standing model does not s
 
 export class Rider {
   static async load(renderer, base = './assets/models', opts = {}) {
-    const [gltf, info] = await Promise.all([
-      new GLTFLoader().loadAsync(`${base}/rider.glb`),
+    const loader = new GLTFLoader();
+    const [buf, info] = await Promise.all([
+      fetchGunzipProgress(`${base}/rider.glb.gz`, `${base}/rider.glb`, opts.onProgress),
       fetch(`${base}/rider.json`).then((r) => r.json()),
     ]);
+    const gltf = await loader.parseAsync(buf, `${base}/`);
     return new Rider(renderer, gltf.scene, info, opts);
   }
 

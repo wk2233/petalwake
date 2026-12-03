@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import { U, shared } from '../core/ctx.js';
 import { NOISE, NOISE_TEX, ATMOSPHERE, CLOUD_SHADOW, TERRAIN_LOOKUP, WIND, SHADOW, TOWN_SHADOW } from '../shaders/common.js';
 import { SKY_UNIFORMS } from './sky.js';
-import { materialArrays, loadImage, dataTex } from './terrain.js';
+import { materialArrays, loadImage, dataTex, fetchGunzipProgress } from './terrain.js';
 import { SPR } from '../fx/particles.js';
 import { waveHeight } from './water.js';
 
@@ -43,9 +43,37 @@ export class Town {
     return town;
   }
 
+  /** Fast startup: load only index + ground masks (~90 KB), then stream towns on demand as the player flies near them. */
+  static async initStream(renderer, base = './assets', opts = {}) {
+    const mobile = !!opts.mobile;
+    const town = new Town(renderer, opts);
+    town._base = base;
+    town._aniso = mobile ? 4 : 8;
+    town._maxMatSize = mobile ? 256 : 0;
+    town._streamRadius = opts.streamRadius ?? (mobile ? 1350 : 2200);
+    let index = null;
+    try { index = await fetch(`${base}/town/index.json`).then((r) => (r.ok ? r.json() : null)); } catch { index = null; }
+    let masks = null;
+    try { masks = await fetch(`${base}/town/masks.json`).then((r) => (r.ok ? r.json() : null)); } catch { masks = null; }
+    if (masks) await Promise.all(Object.keys(masks).slice(0, MAX_TOWNS).map(async (id, i) => {
+      const m = masks[id];
+      U[`uTownMask${i}`].value = dataTex(await loadImage(`${base}/town/${m.file}`), { mips: true, aniso: 4 });
+      U[`uTownRect${i}`].value.set(m.x0, m.z0, 1 / m.w, 1 / m.h);
+    }));
+    town._pending = (index?.towns || []).map((t) => ({ ...t, state: 'idle', retryAt: 0 }));
+    return town;
+  }
+
   constructor(renderer, opts = {}) {
     this.renderer = renderer;
     this.mobile = !!opts.mobile;
+    this._base = './assets';
+    this._aniso = this.mobile ? 4 : 8;
+    this._maxMatSize = this.mobile ? 256 : 0;
+    this._streamRadius = this.mobile ? 1350 : 2200;
+    this._pending = [];
+    this._streaming = false;
+    this._matPromise = null;
     this.group = new THREE.Group();
     this.chunks = [];
     this.spinners = [];
@@ -138,9 +166,61 @@ export class Town {
     this.group.add(tg);
   }
 
+  _ensureMaterial() {
+    if (this.material) return Promise.resolve();
+    if (!this._matPromise) {
+      const base = this._base;
+      this._matPromise = Promise.all([
+        materialArrays(`${base}/town/tex`, { aniso: this._aniso, maxSize: this._maxMatSize }),
+        fetch(`${base}/town/tex/materials.json`).then((r) => r.json()),
+      ]).then(([mats, tiles]) => { this._material(mats, tiles); })
+        .catch((e) => { this._matPromise = null; throw e; });
+    }
+    return this._matPromise;
+  }
+
+  /** Stream the nearest unloaded town when the player flies within range (1 at a time to protect mobile RAM/bandwidth). */
+  streamUpdate(pos, onLoaded) {
+    if (this._streaming || !this._pending || !this._pending.length) return;
+    const now = performance.now();
+    let best = null, bestD = Infinity;
+    for (const t of this._pending) {
+      if (t.state !== 'idle' || now < t.retryAt) continue;
+      const b = t.aabb;
+      const dx = pos.x < b[0] ? b[0] - pos.x : pos.x > b[3] ? pos.x - b[3] : 0;
+      const dz = pos.z < b[2] ? b[2] - pos.z : pos.z > b[5] ? pos.z - b[5] : 0;
+      const d = Math.hypot(dx, dz);
+      if (d <= this._streamRadius && d < bestD) { bestD = d; best = t; }
+    }
+    if (!best) return;
+    best.state = 'loading';
+    this._streaming = true;
+    const base = this._base;
+    (async () => {
+      try {
+        await this._ensureMaterial();
+        const [meta, buf] = await Promise.all([
+          fetch(`${base}/town/${best.id}.json`).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }),
+          fetchGunzipProgress(`${base}/town/${best.id}.bin.gz`, `${base}/town/${best.id}.bin`),
+        ]);
+        this._add(meta, buf);
+        try { this.bakeShadows(); } catch (e) { console.warn('town shadow bake skipped', e); }
+        best.state = 'loaded';
+        onLoaded?.(best);
+      } catch (e) {
+        console.warn('town stream deferred:', best.id, e);
+        best.state = 'idle';
+        best.retryAt = performance.now() + 8000;
+      } finally {
+        this._streaming = false;
+      }
+    })();
+  }
+
   /** Draw each town's depth from the sun, once: the sun stands still, and so do the buildings. */
   bakeShadows() {
     if (!this.towns.length) return;
+    for (const t of this.towns) { if (t.shadow?.rt) { t.shadow.rt.dispose(); t.shadow = null; } }
     const r = this.renderer, sun = U.uSunDir.value;
     const reversed = r.capabilities.reversedDepthBuffer === true;
     const biggest = this.towns.filter((t) => t.shadowSize > 0).sort((a, b) => b.shadowSize - a.shadowSize).slice(0, MAX_TOWNS);

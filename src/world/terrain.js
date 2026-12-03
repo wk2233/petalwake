@@ -13,12 +13,54 @@ const LOD_RANGE = 150;    // metres: reach of the finest level
 const MORPH0 = 0.74, MORPH1 = 0.97;
 const MAX_NODES = 2600;
 
-// createImageBitmap decodes off the main thread and, unlike img.decode(), does not wait on the
-// page's rendering loop (which stalls in a hidden or throttled tab)
+// createImageBitmap decodes off the main thread; fall back to HTMLImageElement on Safari/WeChat WebViews
+// where createImageBitmap options may throw or be unsupported.
 export async function loadImage(url) {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`${url}: ${res.status}`);
-  return createImageBitmap(await res.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  const blob = await res.blob();
+  if (typeof createImageBitmap === 'function') {
+    try {
+      return await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+    } catch {
+      try { return await createImageBitmap(blob); } catch { /* fall through to Image */ }
+    }
+  }
+  const objUrl = URL.createObjectURL(blob);
+  try {
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = objUrl;
+    if (img.decode) await img.decode();
+    else await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = reject; });
+    return img;
+  } finally {
+    URL.revokeObjectURL(objUrl);
+  }
+}
+
+/**
+ * Fetch a pre-gzipped asset (`.gz`) with real download progress and gunzip via native DecompressionStream.
+ * Automatically detects gzip magic bytes (0x1f 0x8b) so CDNs that transparently decompress never double-gunzip,
+ * and falls back to `fallbackUrl` on browsers without DecompressionStream or if the `.gz` file is missing.
+ */
+export async function fetchGunzipProgress(gzUrl, fallbackUrl, onProgress) {
+  if (typeof DecompressionStream === 'function' && gzUrl) {
+    try {
+      const buf = await fetchArrayBufferProgress(gzUrl, onProgress);
+      const u8 = new Uint8Array(buf);
+      if (u8.length >= 2 && u8[0] === 0x1f && u8[1] === 0x8b) {
+        const ds = new DecompressionStream('gzip');
+        const out = await new Response(new Blob([buf]).stream().pipeThrough(ds)).arrayBuffer();
+        return out;
+      }
+      return buf;
+    } catch (e) {
+      if (!fallbackUrl) throw e;
+      console.warn('gz fallback:', gzUrl, e);
+    }
+  }
+  return fetchArrayBufferProgress(fallbackUrl || gzUrl, onProgress);
 }
 
 /** Read a fetch body as ArrayBuffer while reporting 0..1 progress (height.u16 is ~32MB). */
@@ -70,9 +112,9 @@ function pixels(img, size) {
 }
 
 /** Stack material images into a texture array. */
-export async function materialArrays(base, { aniso = 8 } = {}) {
+export async function materialArrays(base, { aniso = 8, maxSize = 0 } = {}) {
   const meta = await (await fetch(`${base}/materials.json`)).json();
-  const S = meta.size;
+  const S = maxSize > 0 ? Math.min(meta.size, maxSize) : meta.size;
   const L = meta.order.length;
   const col = new Uint8Array(S * S * 4 * L);
   const nrm = new Uint8Array(S * S * 4 * L);
@@ -80,6 +122,8 @@ export async function materialArrays(base, { aniso = 8 } = {}) {
     const [c, n] = await Promise.all([loadImage(`${base}/${name}_c.webp`), loadImage(`${base}/${name}_n.webp`)]);
     col.set(pixels(c, S), i * S * S * 4);
     nrm.set(pixels(n, S), i * S * S * 4);
+    c.close?.();
+    n.close?.();
   }));
   const mk = (data, srgb) => {
     const t = new THREE.DataArrayTexture(data, S, S, L);
@@ -142,10 +186,13 @@ export class Terrain {
   /** @param onProgress optional (frac01) while the big island files download */
   static async load(renderer, base = './assets', onProgress, opts = {}) {
     const meta = await (await fetch(`${base}/terrain/meta.json`)).json();
-    const aniso = opts.mobile ? 4 : 8;
+    const mobile = !!opts.mobile;
+    const aniso = mobile ? 4 : 8;
+    // Cap terrain material array to 512px on mobile to save ~100 MB RAM+VRAM and prevent WebGL OOM
+    const maxMatSize = mobile ? 512 : 0;
     // height map dominates download time; weight progress so the bar keeps moving
     const part = { height: 0, splat: 0, light: 0, tint: 0, mats: 0 };
-    const weight = { height: 0.62, splat: 0.12, light: 0.16, tint: 0.05, mats: 0.05 };
+    const weight = { height: 0.48, splat: 0.14, light: 0.18, tint: 0.06, mats: 0.14 };
     const report = () => {
       if (!onProgress) return;
       let f = 0;
@@ -153,15 +200,42 @@ export class Terrain {
       onProgress(Math.min(1, f));
     };
     const done = (key) => (v) => { part[key] = 1; report(); return v; };
-    const [buf, splatImg, lightImg, tintImg, mats] = await Promise.all([
-      fetchArrayBufferProgress(`${base}/terrain/height.u16`, (p) => { part.height = p; report(); }),
+
+    // On mobile, fetch compact 2048x2048 delta+byte-plane split gzipped heightmap (~3.3 MB vs 32 MB!)
+    const loadHeight = async () => {
+      if (mobile && typeof DecompressionStream === 'function') {
+        try {
+          const buf = await fetchGunzipProgress(`${base}/terrain/height_m.u16d.gz`, null, (p) => { part.height = p; report(); });
+          const u8 = new Uint8Array(buf);
+          const count = u8.length >> 1;
+          const n2 = Math.round(Math.sqrt(count));
+          if (n2 * n2 === count && n2 >= 512) {
+            const q = new Uint16Array(count);
+            let prev = 0;
+            for (let i = 0; i < count; i++) {
+              prev = (prev + ((u8[i] << 8) | u8[count + i])) & 0xffff;
+              q[i] = prev;
+            }
+            return { q, n: n2, cell: meta.world / n2 };
+          }
+        } catch (e) {
+          console.warn('mobile heightmap fallback to full height.u16:', e);
+        }
+      }
+      const buf = await fetchArrayBufferProgress(`${base}/terrain/height.u16`, (p) => { part.height = p; report(); });
+      return { q: new Uint16Array(buf), n: meta.n, cell: meta.cell };
+    };
+
+    const [hData, splatImg, lightImg, tintImg, mats] = await Promise.all([
+      loadHeight(),
       loadImage(`${base}/terrain/splat.png`).then(done('splat')),
       loadImage(`${base}/terrain/light.png`).then(done('light')),
       loadImage(`${base}/terrain/tint.png`).then(done('tint')),
-      materialArrays(`${base}/textures`, { aniso }).then(done('mats')),
+      materialArrays(`${base}/textures`, { aniso, maxSize: maxMatSize }).then(done('mats')),
     ]);
     onProgress?.(1);
-    return new Terrain(renderer, meta, new Uint16Array(buf), splatImg, lightImg, tintImg, mats, opts);
+    const effMeta = hData.n === meta.n ? meta : { ...meta, n: hData.n, cell: hData.cell };
+    return new Terrain(renderer, effMeta, hData.q, splatImg, lightImg, tintImg, mats, opts);
   }
 
   constructor(renderer, meta, q, splatImg, lightImg, tintImg, mats, opts = {}) {
@@ -174,8 +248,9 @@ export class Terrain {
     World.meta = meta;
     this.cell = meta.cell;
 
-    // ---- heights: keep uint16 on CPU (saves 64 MB RAM vs Float32Array) and upload R16F to GPU
-    // (R16F is core WebGL2 linear-filterable and cuts height VRAM by 2x on desktop / 8x on mobile).
+    // ---- heights: keep uint16 on CPU (8 MB at 2048 / 32 MB at 4096) and upload R16F to GPU.
+    // IMPORTANT (WebGL2): R16F mipmap generation requires EXT_color_buffer_float (NOT merely
+    // EXT_color_buffer_half_float). Explicitly enable it via gl.getExtension before enabling mipmaps.
     this.q = q;
     this.hMin = meta.hMin;
     this.hScale = (meta.hMax - meta.hMin) / 65535;
@@ -198,13 +273,14 @@ export class Terrain {
       hf = new Uint16Array(N * N);
       for (let i = 0; i < q.length; i++) hf[i] = lut[q[i]];
     }
-    const canMipHalf = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float');
+    const gl = renderer.getContext();
+    const canMipR16F = Boolean(gl.getExtension('EXT_color_buffer_float'));
     const ht = new THREE.DataTexture(hf, htN, htN, THREE.RedFormat, THREE.HalfFloatType);
     ht.internalFormat = 'R16F';
     ht.wrapS = ht.wrapT = THREE.ClampToEdgeWrapping;
     ht.magFilter = THREE.LinearFilter;
-    ht.minFilter = canMipHalf ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
-    ht.generateMipmaps = canMipHalf;
+    ht.minFilter = canMipR16F ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
+    ht.generateMipmaps = canMipR16F;
     ht.needsUpdate = true;
     this.heightTex = ht;
 

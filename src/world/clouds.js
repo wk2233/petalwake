@@ -13,17 +13,21 @@ const tri = (() => {
 })();
 
 export class CloudBaker {
-  constructor(renderer, W = 4096, H = 1024) {
+  constructor(renderer, W = 4096, H = 1024, opts = {}) {
     this.renderer = renderer;
+    const mobile = !!opts.mobile;
     this.W = W; this.H = H;
-    this.passes = 3;
-    this.strips = 16;
-    const opt = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false };
+    this.passes = mobile ? 2 : 3;
+    this.strips = mobile ? 8 : 16;
+    const gl = renderer.getContext();
+    const hasHalfRT = Boolean(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
+    const rtType = hasHalfRT ? THREE.HalfFloatType : THREE.UnsignedByteType;
+    const opt = { type: rtType, format: THREE.RGBAFormat, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false };
     this.acc = new THREE.WebGLRenderTarget(W, H, opt);
     this.final = new THREE.WebGLRenderTarget(W, H, { ...opt, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true });
     this.final.texture.wrapS = THREE.RepeatWrapping;
     this.final.texture.wrapT = THREE.ClampToEdgeWrapping;
-    this.final.texture.anisotropy = 8;
+    this.final.texture.anisotropy = mobile ? 4 : 8;
     this.mat = new THREE.ShaderMaterial({
       uniforms: {
         ...shared(...SKY_UNIFORMS),

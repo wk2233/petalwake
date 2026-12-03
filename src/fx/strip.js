@@ -49,10 +49,10 @@ export function stripAmount(k, h, lat, rc2 = 0.12, axg = 0) {
 }
 
 export class Strip {
-  constructor(renderer, vortex) {
+  constructor(renderer, vortex, size = SIZE) {
     this.renderer = renderer;
     this.vortex = vortex;
-    this.rt = new THREE.WebGLRenderTarget(SIZE, SIZE, {
+    this.rt = new THREE.WebGLRenderTarget(size, size, {
       format: THREE.RedFormat, type: THREE.UnsignedByteType, depthBuffer: false,
       minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true,
       wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping, anisotropy: 4,

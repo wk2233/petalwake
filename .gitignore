@@ -15,5 +15,10 @@ art/
 .env.*
 .DS_Store
 
-# precompressed twins for local serve.py (GitHub Pages gzips on its own)
+# precompressed twins for local serve.py; explicitly track mobile streaming bundles for GitHub Pages
 *.gz
+!assets/terrain/height_m.u16d.gz
+!assets/models/rider.glb.gz
+!assets/town/cairnwick.bin.gz
+!assets/town/fields.bin.gz
+!assets/town/larkhaven.bin.gz

@@ -259,13 +259,21 @@ kbd {
 .keys-desk { display: none !important; }
 .keys-touch { display: flex !important; }
 h1 { font-size: clamp(48px, 16vw, 96px); }
-.hud-tl { left: 16px; top: max(14px, env(safe-area-inset-top)); }
-.hud-tr { right: 16px; top: max(14px, env(safe-area-inset-top)); }
+.hud-tl { left: 14px; top: max(14px, env(safe-area-inset-top)); max-width: 52vw; }
+.hud-tr { right: 14px; top: calc(max(14px, env(safe-area-inset-top)) + 44px); max-width: 54vw; }
 .hud-bl { left: 16px; bottom: max(220px, 52vw); width: 140px; }
 .hud-br { right: 16px; bottom: max(220px, 52vw); font-size: 32px; }
-.seeds { font-size: 26px; }
-.job-name { font-size: 20px; }
+.seeds { font-size: 24px; flex-wrap: wrap; row-gap: 2px; }
+.job-name { font-size: 18px; }
 .prompt { bottom: 42%; }
+
+@media (max-width: 520px) {
+  .seeds { font-size: 20px; }
+  .seeds-of, .compass { font-size: 11px; margin-left: 6px; }
+  .job-kicker { font-size: 9px; letter-spacing: 0.2em; }
+  .job-name { font-size: 16px; }
+  .job-meta { gap: 8px; font-size: 11px; }
+}
 
 @media (min-width: 900px) {
   .hud-bl { bottom: 200px; }

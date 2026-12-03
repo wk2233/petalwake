@@ -749,14 +749,15 @@ export class Shore {
   /** The cell's tide lines (the terrain's own triangles, where the tide marks them) and blobs of shade. */
   _bakeDecals(cell) {
     const T = this.terrain, N = T.N, q = T.q, hMin = T.hMin, hScale = T.hScale, D = this.decals;
-    const ix0 = cell.cx * 16, iz0 = cell.cz * 16;
-    if (ix0 + 16 >= N || iz0 + 16 >= N) return { v0: -1, nv: 0, idx: new Uint32Array(0), vis: true, box: new THREE.Box3() };
     const cellM = T.cell, half = World.half;
+    const Q = Math.max(1, Math.round(CELL / cellM)), Q1 = Q + 1;
+    const ix0 = cell.cx * Q, iz0 = cell.cz * Q;
+    if (ix0 + Q >= N || iz0 + Q >= N) return { v0: -1, nv: 0, idx: new Uint32Array(0), vis: true, box: new THREE.Box3() };
     // ---- count first: which quads carry a tide line?
     const quads = this._quads || (this._quads = new Uint8Array(256)), discs = this.discs, line = [0, 0];
     const cl = this.cliffAt((cell.cx + 0.5) * CELL - half, (cell.cz + 0.5) * CELL - half);
     let nq = 0;
-    for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
+    for (let z = 0; z < Q; z++) for (let x = 0; x < Q; x++) {
       const i = (iz0 + z) * N + ix0 + x;
       const a = hMin + q[i] * hScale, b = hMin + q[i + 1] * hScale, c = hMin + q[i + N] * hScale, d = hMin + q[i + N + 1] * hScale;
       const lo = Math.min(a, b, c, d), hi = Math.max(a, b, c, d);
@@ -777,7 +778,7 @@ export class Shore {
         const qx = (ix0 + x + 1) * cellM - half, qz = (iz0 + z + 1) * cellM - half;
         if (this.inTown(qx, qz, -2)) on = false;
       }
-      quads[z * 16 + x] = on ? 1 : 0;
+      quads[z * Q + x] = on ? 1 : 0;
       nq += on ? 1 : 0;
     }
     // ---- shade under the big things
@@ -801,7 +802,7 @@ export class Shore {
     // ---- crab holes: a dark pit and the spoil thrown out of it
     const B = cell.burrows || [];
     for (let k = 0; k < B.length; k += 4) shade.push(B[k], B[k + 1], B[k + 2], B[k + 3], 0, 64, 1, B[k + 2], B[k + 2]);
-    let nv = nq ? 289 : 0, ni = nq * 6;
+    let nv = nq ? Q1 * Q1 : 0, ni = nq * 6;
     const spans = [];
     for (let s = 0; s < shade.length; s += 9) {
       const cx = shade[s], cz = shade[s + 1], ex = shade[s + 7] + 0.1, ez = shade[s + 8] + 0.1;
@@ -833,11 +834,11 @@ export class Shore {
     };
     if (nq) {
       const base = v;
-      for (let z = 0; z <= 16; z++) for (let x = 0; x <= 16; x++) vert(ix0 + x, iz0 + z, 0, 0, 0, 0, 0, 255, 0);
-      for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
-        if (!quads[z * 16 + x]) continue;
-        const a = base + z * 17 + x;
-        quad(ix0 + x, iz0 + z, a, a + 1, a + 17, a + 18);
+      for (let z = 0; z <= Q; z++) for (let x = 0; x <= Q; x++) vert(ix0 + x, iz0 + z, 0, 0, 0, 0, 0, 255, 0);
+      for (let z = 0; z < Q; z++) for (let x = 0; x < Q; x++) {
+        if (!quads[z * Q + x]) continue;
+        const a = base + z * Q1 + x;
+        quad(ix0 + x, iz0 + z, a, a + 1, a + Q1, a + Q1 + 1);
       }
     }
     for (let s = 0; s < spans.length; s += 5) {

@@ -46,9 +46,10 @@ const params = new URLSearchParams(location.search);
   };
 }
 
+const mobile = isTouchDevice() || params.has('mobile');
 const renderer = new THREE.WebGLRenderer({
   canvas, antialias: false, alpha: false, depth: false, stencil: false,
-  powerPreference: 'high-performance', reversedDepthBuffer: true,
+  powerPreference: 'high-performance', reversedDepthBuffer: !mobile,
 });
 renderer.autoClear = true;
 renderer.setClearColor(0x000000, 1);
@@ -57,12 +58,21 @@ renderer.info.autoReset = false;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 
+canvas.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  const el = $('bootErr');
+  if (el) {
+    $('title')?.classList.remove('gone');
+    el.style.display = 'block';
+    el.textContent = 'WebGL 渲染上下文中断（手机显存不足），请刷新页面或切换低画质重试';
+  }
+});
+
 const camera = new THREE.PerspectiveCamera(64, 1, 0.3, 60000);
 const world = new THREE.Scene();
 const pipeline = new Pipeline(renderer);
 // without a reversed depth buffer (no EXT_clip_control) pull the planes in to keep distant water stable
 if (!pipeline.reversed) { camera.near = 1.2; camera.far = 40000; camera.updateProjectionMatrix(); }
-const mobile = isTouchDevice() || params.has('mobile');
 const game = {
   renderer, camera, world, pipeline, U, World,
   time: 0, paused: false, ready: false, state: 'title', fov: 64,
@@ -266,32 +276,32 @@ async function boot() {
   U.uTownMask0.value = blank;
   U.uTownMask1.value = blank;
 
-  setLoad(0.04, '正在下载岛屿数据…');
+  setLoad(0.04, '正在加载当前区域地形…');
+  // Stage 0 (instant boot): load ONLY terrain (compact 3.3 MB on mobile), compressed rider (5.7 MB),
+  // and tiny town index/masks (~90 KB). Towns, props, hidden places and shore stream in the background
+  // and by flight distance so you can take off immediately.
   const riderLoad = Rider.load(renderer, './assets/models', { mobile }).catch((e) => { console.error(e); throw e; });
-  // props / towns are heavy; soft-fail so a dropped tunnel still lets you fly the island
-  const propsLoad = Props.load().catch((e) => (console.warn('props skipped', e), null));
-  const townLoad = Town.load(renderer, './assets', { mobile }).catch((e) => (console.warn('town skipped', e), null));
-  // height.u16 ≈ 32MB — without per-byte progress the bar sits still for a long time
+  const townInit = Town.initStream(renderer, './assets', { mobile }).catch((e) => (console.warn('town init skipped', e), new Town(renderer, { mobile })));
   const terrain = (game.terrain = await Terrain.load(renderer, './assets', (p) => {
     const pct = Math.round(p * 100);
-    setLoad(0.04 + 0.34 * p, `正在下载岛屿数据… ${pct}%`);
+    setLoad(0.04 + 0.44 * p, `正在加载当前区域地形… ${pct}%`);
   }, { mobile }));
   terrain.setFast(!!QUALITY_PRESETS[game.quality]?.fastTerrain);
   terrain.mainView.mesh.renderOrder = 500;
   world.add(terrain.mainView.mesh);
   await tick();
 
-  setLoad(0.4, '正在铺设草地…');
+  setLoad(0.5, '正在铺设草地与花田…');
   const meadowQ = params.get('q') || (QUALITY_PRESETS[game.quality]?.meadow || 'low');
   const meadow = (game.meadow = new Meadow(terrain, meadowQ));
   world.add(meadow.group);
 
   const sky = (game.sky = new Sky());
   world.add(sky.mesh);
-  const clouds = (game.clouds = new CloudBaker(renderer));
+  const clouds = (game.clouds = new CloudBaker(renderer, mobile ? 2048 : 4096, mobile ? 512 : 1024, { mobile }));
   clouds.begin();
   while (!clouds.done) {
-    setLoad(0.45 + 0.4 * clouds.step(2), '正在绘制天空…');
+    setLoad(0.54 + 0.24 * clouds.step(2), '正在绘制天空与云层…');
     await tick();
   }
   sky.cloudTex.value = clouds.texture;
@@ -307,41 +317,21 @@ async function boot() {
   world.add(river.group);
   water.material.uniforms.uFallBase.value.set(river.fall.base.x, river.fall.base.z, river.fall.hw * 1.6);
 
-  const props = (game.props = await propsLoad);
-  if (props) {
-    world.add(props.group);
-    if (props.overlay) pipeline.overlay.add(props.overlay);
-  }
-  // the towns: buildings, their landing pads, and what the broom bumps into
-  setLoad(0.72, '正在建造小镇…');
-  let town = await townLoad;
-  if (!town) town = new Town(renderer); // empty shell if the big .bin downloads failed
-  game.town = town;
+  const town = (game.town = await townInit);
   world.add(town.group);
-  try { town.bakeShadows(); } catch (e) { console.warn(e); }
-  // hidden places and their treasures (their models load later, as the rider comes near)
-  const places = (game.places = await Places.load(renderer, terrain).catch((e) => (console.warn('places skipped', e), null)));
-  if (places) {
-    world.add(places.group);
-    pipeline.overlay.add(places.overlay);
-  }
 
-  setLoad(0.9, '正在唤醒扫帚…');
+  setLoad(0.82, '正在唤醒扫帚…');
   const rider = (game.rider = await riderLoad);
   pipeline.overlay.add(rider.group, rider.lights);
   pipeline.overlay.environment = sky.bakeEnvironment(renderer);
   const vortex = (game.vortex = new VortexWake(terrain));
   vortex.river = river;
-  game.wake = new Wake(renderer, vortex);
-  game.strip = new Strip(renderer, vortex);
+  game.wake = new Wake(renderer, vortex, mobile ? 512 : 1024);
+  game.strip = new Strip(renderer, vortex, mobile ? 2048 : 4096);
   const fx = (game.fx = new WindFX(terrain, noise, pipeline.uDepth, pipeline.uSoftDepth));
   fx.vortex = vortex;
   fx.strip = game.strip;
   pipeline.overlay.add(fx.group);
-  // the shore: tide lines, what clings to the rocks, and the crabs. Decoration only, so it is loaded
-  // on its own: if the module or its assets fail, the game goes on without it.
-  const shore = (game.shore = await import('./world/shore.js').then((m) => m.Shore.load(renderer, terrain)).catch((e) => (console.error(e), null)));
-  if (shore) world.add(shore.attach({ camera, fx, water, town, overlay: pipeline.overlay }).group);
   const seeds = (game.seeds = new Seeds(terrain, terrain.meta));
   pipeline.overlay.add(seeds.group);
   $('seedTotal').textContent = seeds.total;
@@ -350,14 +340,43 @@ async function boot() {
   game.input = new Input(canvas);
   const flight = (game.flight = new Flight(terrain));
   flight.river = river;
-  flight.props = props;
-  if (places) places.bind(game);             // journal, pickups, and the broom bumps into their pieces too
+  flight.props = null;
   fx.river = river;
   { const c = titleCircuit(); flight.place(c.x - c.r, c.z, c.agl, 0); }
   game.chase = new ChaseCamera(camera, flight);
   game.chase.mode = 2;                       // the title screen watches from further back
   game.chase.dist = 14; game.chase.height = 4.2;
-  game.gameplay = new Gameplay(game);        // landing pads, deliveries, the kickflip (asleep until game.town exists)
+  game.gameplay = new Gameplay(game);        // landing pads, deliveries, the kickflip (activates as towns stream in)
+
+  // Stage 1 (non-blocking distributed background streaming): props, hidden places, and shore
+  // stream in silently while the player explores, without blocking startup.
+  (async () => {
+    try {
+      const props = await Props.load();
+      if (props) {
+        game.props = props;
+        flight.props = props;
+        world.add(props.group);
+        if (props.overlay) pipeline.overlay.add(props.overlay);
+      }
+    } catch (e) { console.warn('props stream skipped', e); }
+    try {
+      const places = await Places.load(renderer, terrain);
+      if (places) {
+        game.places = places;
+        world.add(places.group);
+        pipeline.overlay.add(places.overlay);
+        places.bind(game);
+      }
+    } catch (e) { console.warn('places stream skipped', e); }
+    try {
+      const shore = await import('./world/shore.js').then((m) => m.Shore.load(renderer, terrain));
+      if (shore) {
+        game.shore = shore;
+        world.add(shore.attach({ camera, fx, water, town, overlay: pipeline.overlay }).group);
+      }
+    } catch (e) { console.warn('shore stream skipped', e); }
+  })();
 
   resize();
   setLoad(1);
@@ -552,6 +571,7 @@ function advance(dt, ctl) {
     else if (n % 6 === 0) toast(`${total - n} seeds still adrift`);
   }
   game.places?.update(dt, flight, t);
+  game.town?.streamUpdate?.(flight.pos, (tw) => { if (game.state === 'play') toast(`前方区域已加载 · ${tw.name}`); });
   game.town?.ambient?.(dt, fx, camera);
   game.shore?.update(dt, flight, t);
   U.uRider.value.set(flight.pos.x, flight.pos.y, flight.pos.z, flight.speed);

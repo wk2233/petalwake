@@ -57,12 +57,16 @@ export class Gameplay {
     game.takeoff = () => this.landing.takeoff();
     game.kickflip = () => this.trick.start(true);
     game.padsNear = () => this.padsNear();
+    this._standRequested = false;
     this._bind();
-    this._loadStand();
+    // Defer 7.5 MB standing model on mobile until player actually approaches a landing pad
+    if (!game.mobile) this._loadStand();
   }
 
   /** The standing rider, if the file is there (she sets the broom down and stays on it otherwise). */
   async _loadStand() {
+    if (this._standRequested) return;
+    this._standRequested = true;
     const base = './assets/models', name = this.params.get('stand') || 'rider_stand';
     try {
       // asking for a file that is not there writes an error to the console: where the server
@@ -153,6 +157,7 @@ export class Gameplay {
     if (this.hush > 0) this.hush -= dt;
     if (this.open.length) {
       this.zone = play || this.debug ? this._zone() : null;
+      if (this.zone && !this._standRequested) this._loadStand();
       if (play) {
         if (L.state === 'fly' && tapLand && this.zone) L.begin(this.zone);
         else if (L.landed && (tapSpace || tapLand)) L.takeoff();

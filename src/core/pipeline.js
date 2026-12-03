@@ -19,6 +19,9 @@ function pass(fragmentShader, uniforms) {
 export class Pipeline {
   constructor(renderer) {
     this.renderer = renderer;
+    const gl = renderer.getContext();
+    const hasHalfRT = Boolean(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
+    this.rtType = hasHalfRT ? THREE.HalfFloatType : THREE.UnsignedByteType;
     this.reversed = renderer.capabilities.reversedDepthBuffer === true;
     this.scale = 1;
     this.samples = 4;   // MSAA; set 0 on phones
@@ -112,16 +115,23 @@ export class Pipeline {
     this._needRays = needRays;
     this._builtLite = this.lite;
     this.dispose();
-    const depth = new THREE.DepthTexture(W, H, THREE.FloatType);
-    depth.format = THREE.DepthFormat;
     const samples = this.samples | 0;
+    const rtType = this.rtType;
+    // Only attach a DepthTexture when blur or god-rays actually read scene depth;
+    // on mobile (blur=0, rays=0) a standard hardware depth renderbuffer avoids WebGL2 FBO
+    // driver quirks and keeps depth completely inside fast tile memory.
+    let depth = null;
+    if (needComp || needRays) {
+      depth = new THREE.DepthTexture(W, H, THREE.FloatType);
+      depth.format = THREE.DepthFormat;
+    }
     this.sceneRT = new THREE.WebGLRenderTarget(W, H, {
-      type: THREE.HalfFloatType, format: THREE.RGBAFormat, samples, depthBuffer: true, depthTexture: depth,
+      type: rtType, format: THREE.RGBAFormat, samples, depthBuffer: true, ...(depth ? { depthTexture: depth } : {}),
       minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false,
     });
     // second target only when camera motion blur is enabled; when blur=0, overlay composites directly onto sceneRT
     this.compRT = needComp ? new THREE.WebGLRenderTarget(W, H, {
-      type: THREE.HalfFloatType, format: THREE.RGBAFormat, samples, depthBuffer: true,
+      type: rtType, format: THREE.RGBAFormat, samples, depthBuffer: true,
       minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false,
     }) : null;
     this.bloom = [];
@@ -130,13 +140,13 @@ export class Pipeline {
     let bh = this.lite ? (H >> 2) : (H >> 1);
     const bloomLevels = this.lite ? 3 : 7;
     for (let i = 0; i < bloomLevels && bw > 4 && bh > 4; i++) {
-      this.bloom.push(new THREE.WebGLRenderTarget(bw, bh, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter }));
+      this.bloom.push(new THREE.WebGLRenderTarget(bw, bh, { type: rtType, format: THREE.RGBAFormat, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter }));
       bw >>= 1; bh >>= 1;
     }
     this.bloomUp = this.bloom.slice(0, -1).map((rt) => rt.clone());
-    this.raysRT = needRays ? new THREE.WebGLRenderTarget(W >> 1, H >> 1, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter }) : null;
-    this._sceneDepth = depth;
-    this.uDepth.value = depth;
+    this.raysRT = needRays ? new THREE.WebGLRenderTarget(W >> 1, H >> 1, { type: rtType, format: THREE.RGBAFormat, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter }) : null;
+    this._sceneDepth = depth || this._dummyTex;
+    this.uDepth.value = this._sceneDepth;
     this.uScene.value = this.sceneRT.texture;
   }
 
