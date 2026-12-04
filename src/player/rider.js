@@ -17,8 +17,9 @@ const STAND_HEIGHT = 2.05; // boots to hat tip, if the standing model does not s
 export class Rider {
   static async load(renderer, base = './assets/models', opts = {}) {
     const loader = new GLTFLoader();
+    const isWX = typeof window !== 'undefined' && window.__WX__;
     const [buf, info] = await Promise.all([
-      fetchGunzipProgress(`${base}/rider.glb.gz`, `${base}/rider.glb`, opts.onProgress),
+      fetchGunzipProgress(`${base}/${isWX ? 'rider_wx.glb.gz' : 'rider.glb.gz'}`, `${base}/rider.glb`, opts.onProgress),
       fetch(`${base}/rider.json`).then((r) => r.json()),
     ]);
     const gltf = await loader.parseAsync(buf, `${base}/`);

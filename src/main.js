@@ -242,10 +242,13 @@ function resize() {
   const h = Math.max(1, Math.round(vv?.height || window.innerHeight || 0));
   if (!w || !h) return;
   const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
-  renderer.setPixelRatio(dpr);
+  // In WeChat Mini Game, keep the onscreen canvas at fixed native resolution so switching
+  // quality presets never shrinks the displayed screen; only pipeline.setSize scales render targets.
+  const screenDpr = window.__WX__ ? Math.min(window.devicePixelRatio || 1, 2) : dpr;
+  renderer.setPixelRatio(screenDpr);
   renderer.setSize(w, h, false);
   pipeline.setSize(w, h, dpr);
-  if (wxui) wxui.resize(w, h, dpr);
+  if (wxui) wxui.resize(w, h, screenDpr);
   camera.aspect = w / h;
   applyFov();
   // keep fixed overlays aligned when the visual viewport shifts

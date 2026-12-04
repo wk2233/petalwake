@@ -34663,14 +34663,17 @@ function pixels(img, size) {
   return g.getImageData(0, 0, c.width, c.height).data;
 }
 async function materialArrays(base, { aniso = 8, maxSize = 0 } = {}) {
-  const meta = await (await fetch(`${base}/materials.json`)).json();
+  const isWX = typeof window !== "undefined" && window.__WX__;
+  const dir = isWX ? `${base}/wx` : base;
+  const ext = isWX ? "png" : "webp";
+  const meta = await (await fetch(`${dir}/materials.json`)).json();
   const S = maxSize > 0 ? Math.min(meta.size, maxSize) : meta.size;
   const L = meta.order.length;
   const col = new Uint8Array(S * S * 4 * L);
   const nrm = new Uint8Array(S * S * 4 * L);
   await Promise.all(meta.order.map(async (name, i) => {
     var _a, _b;
-    const [c, n] = await Promise.all([loadImage(`${base}/${name}_c.webp`), loadImage(`${base}/${name}_n.webp`)]);
+    const [c, n] = await Promise.all([loadImage(`${dir}/${name}_c.${ext}`), loadImage(`${dir}/${name}_n.${ext}`)]);
     col.set(pixels(c, S), i * S * S * 4);
     nrm.set(pixels(n, S), i * S * S * 4);
     (_a = c.close) == null ? void 0 : _a.call(c);
@@ -39693,8 +39696,9 @@ var STAND_HEIGHT = 2.05;
 var Rider = class _Rider {
   static async load(renderer2, base = "./assets/models", opts = {}) {
     const loader = new GLTFLoader();
+    const isWX = typeof window !== "undefined" && window.__WX__;
     const [buf, info] = await Promise.all([
-      fetchGunzipProgress(`${base}/rider.glb.gz`, `${base}/rider.glb`, opts.onProgress),
+      fetchGunzipProgress(`${base}/${isWX ? "rider_wx.glb.gz" : "rider.glb.gz"}`, `${base}/rider.glb`, opts.onProgress),
       fetch(`${base}/rider.json`).then((r) => r.json())
     ]);
     const gltf = await loader.parseAsync(buf, `${base}/`);
@@ -47713,10 +47717,11 @@ function resize() {
   const h = Math.max(1, Math.round((vv == null ? void 0 : vv.height) || window.innerHeight || 0));
   if (!w || !h) return;
   const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
-  renderer.setPixelRatio(dpr);
+  const screenDpr = window.__WX__ ? Math.min(window.devicePixelRatio || 1, 2) : dpr;
+  renderer.setPixelRatio(screenDpr);
   renderer.setSize(w, h, false);
   pipeline.setSize(w, h, dpr);
-  if (wxui) wxui.resize(w, h, dpr);
+  if (wxui) wxui.resize(w, h, screenDpr);
   camera.aspect = w / h;
   applyFov();
   const ox = Math.round((vv == null ? void 0 : vv.offsetLeft) || 0);

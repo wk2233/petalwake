@@ -123,13 +123,16 @@ function pixels(img, size) {
 
 /** Stack material images into a texture array. */
 export async function materialArrays(base, { aniso = 8, maxSize = 0 } = {}) {
-  const meta = await (await fetch(`${base}/materials.json`)).json();
+  const isWX = typeof window !== 'undefined' && window.__WX__;
+  const dir = isWX ? `${base}/wx` : base;
+  const ext = isWX ? 'png' : 'webp';
+  const meta = await (await fetch(`${dir}/materials.json`)).json();
   const S = maxSize > 0 ? Math.min(meta.size, maxSize) : meta.size;
   const L = meta.order.length;
   const col = new Uint8Array(S * S * 4 * L);
   const nrm = new Uint8Array(S * S * 4 * L);
   await Promise.all(meta.order.map(async (name, i) => {
-    const [c, n] = await Promise.all([loadImage(`${base}/${name}_c.webp`), loadImage(`${base}/${name}_n.webp`)]);
+    const [c, n] = await Promise.all([loadImage(`${dir}/${name}_c.${ext}`), loadImage(`${dir}/${name}_n.${ext}`)]);
     col.set(pixels(c, S), i * S * S * 4);
     nrm.set(pixels(n, S), i * S * S * 4);
     c.close?.();
