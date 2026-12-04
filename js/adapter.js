@@ -94,7 +94,7 @@ if (isWX) {
       };
       const fire = (type, ev) => {
         const a = listeners[type];
-        if (a) for (const fn of a.slice()) fn(ev);
+        if (a) for (const fn of a.slice()) fn.call(img, ev);
       };
       let userOnload = null;
       let userOnerror = null;
@@ -406,6 +406,15 @@ if (isWX) {
   };
   setGlobal("__PW_ACTRL__", WxAbortController);
   setGlobal("AbortController", WxAbortController);
+  const WxRequest = typeof g.Request === "function" && g.Request || typeof Request === "function" && Request || class Request {
+    constructor(input, init = {}) {
+      this.url = typeof input === "string" ? input : (input == null ? void 0 : input.url) || "";
+      this.method = init.method || "GET";
+      this.headers = init.headers || {};
+    }
+  };
+  setGlobal("__PW_REQ__", WxRequest);
+  setGlobal("Request", WxRequest);
   const wxLS = {
     getItem: (k) => {
       try {
