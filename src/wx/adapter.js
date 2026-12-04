@@ -70,8 +70,9 @@ if (isWX) {
   patchCanvas(mainCanvas, Math.round(W * dpr), Math.round(H * dpr));
 
   // Stub DOM element factory so existing HUD/UI modules never throw
-  function makeStub(tag = 'div') {
+  function makeStub(tag = 'div', depth = 0) {
     const classes = new Set();
+    let _firstChild = null;
     const el = {
       tagName: tag.toUpperCase(),
       style: {},
@@ -81,6 +82,10 @@ if (isWX) {
       innerHTML: '',
       children: [],
       className: '',
+      get firstElementChild() {
+        if (!_firstChild) _firstChild = depth < 2 ? makeStub('span', depth + 1) : el;
+        return _firstChild;
+      },
       classList: {
         add: (...c) => c.forEach((x) => classes.add(x)),
         remove: (...c) => c.forEach((x) => classes.delete(x)),

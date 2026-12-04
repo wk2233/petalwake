@@ -276,7 +276,9 @@ export class WxUI {
 
   _drawSettingsBtn(c, W) {
     const bw = 64, bh = 30;
-    const bx = W - bw - 14, by = 14;
+    // Leave room for WeChat's top-right menu capsule when running in Mini Game
+    const bx = window.__WX__ ? W - bw - 108 : W - bw - 14;
+    const by = window.__WX__ ? 18 : 14;
     this._roundRect(c, bx, by, bw, bh, 15);
     c.fillStyle = 'rgba(255, 248, 236, 0.14)';
     c.fill();

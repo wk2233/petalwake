@@ -36,8 +36,9 @@ if (isWX) {
     if (!c.focus) c.focus = () => {
     };
     return c;
-  }, makeStub2 = function(tag = "div") {
+  }, makeStub2 = function(tag = "div", depth = 0) {
     const classes = /* @__PURE__ */ new Set();
+    let _firstChild = null;
     const el = {
       tagName: tag.toUpperCase(),
       style: {},
@@ -47,6 +48,10 @@ if (isWX) {
       innerHTML: "",
       children: [],
       className: "",
+      get firstElementChild() {
+        if (!_firstChild) _firstChild = depth < 2 ? makeStub2("span", depth + 1) : el;
+        return _firstChild;
+      },
       classList: {
         add: (...c) => c.forEach((x) => classes.add(x)),
         remove: (...c) => c.forEach((x) => classes.delete(x)),
