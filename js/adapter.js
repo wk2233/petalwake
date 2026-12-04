@@ -240,20 +240,19 @@ if (isWX) {
   };
   setGlobal("addEventListener", addWinListener);
   setGlobal("removeEventListener", removeWinListener);
-  const doc = typeof document !== "undefined" && document || g.document || {};
   const createEl = (tag) => {
     const t = String(tag).toLowerCase();
     if (t === "canvas") return patchCanvas2(wx.createCanvas(), 256, 256);
     if (t === "img" || t === "image") return wx.createImage();
     return makeStub2(t);
   };
-  const docPatches = {
+  const doc = {
     hidden: false,
     visibilityState: "visible",
     pointerLockElement: null,
-    head: doc.head || makeStub2("head"),
-    body: doc.body || makeStub2("body"),
-    documentElement: doc.documentElement || makeStub2("html"),
+    head: makeStub2("head"),
+    body: makeStub2("body"),
+    documentElement: makeStub2("html"),
     getElementById: getStub,
     querySelector: (sel) => sel === "#view" ? mainCanvas : makeStub2("div"),
     querySelectorAll: () => [],
@@ -264,11 +263,14 @@ if (isWX) {
     exitPointerLock: () => {
     }
   };
-  for (const [k, v] of Object.entries(docPatches)) setProp(doc, k, v);
+  setGlobal("__PW_DOC__", doc);
+  setGlobal("__PW_WIN__", g);
   setGlobal("document", doc);
-  setGlobal("Image", function() {
+  const WxImage = function() {
     return wx.createImage();
-  });
+  };
+  setGlobal("__PW_IMG__", WxImage);
+  setGlobal("Image", WxImage);
   setGlobal("HTMLCanvasElement", mainCanvas.constructor || function() {
   });
   setGlobal("HTMLElement", function() {
@@ -284,54 +286,54 @@ if (isWX) {
     setGlobal("cancelAnimationFrame", caf);
   }
   if (!g.performance) setGlobal("performance", (typeof performance !== "undefined" ? performance : null) || { now: () => Date.now() });
-  if (typeof g.URLSearchParams !== "function" && typeof URLSearchParams !== "function") {
-    setGlobal("URLSearchParams", class URLSearchParams {
-      constructor(init = "") {
-        this._m = /* @__PURE__ */ new Map();
-        const s = String(init).replace(/^\?/, "");
-        if (!s) return;
-        for (const part of s.split("&")) {
-          if (!part) continue;
-          const idx = part.indexOf("=");
-          const k = decodeURIComponent(idx < 0 ? part : part.slice(0, idx));
-          const v = idx < 0 ? "" : decodeURIComponent(part.slice(idx + 1));
-          this._m.set(k, v);
+  const WxUSP = typeof g.URLSearchParams === "function" && g.URLSearchParams || typeof URLSearchParams === "function" && URLSearchParams || class URLSearchParams {
+    constructor(init = "") {
+      this._m = /* @__PURE__ */ new Map();
+      const s = String(init).replace(/^\?/, "");
+      if (!s) return;
+      for (const part of s.split("&")) {
+        if (!part) continue;
+        const idx = part.indexOf("=");
+        const k = decodeURIComponent(idx < 0 ? part : part.slice(0, idx));
+        const v = idx < 0 ? "" : decodeURIComponent(part.slice(idx + 1));
+        this._m.set(k, v);
+      }
+    }
+    has(k) {
+      return this._m.has(k);
+    }
+    get(k) {
+      return this._m.has(k) ? this._m.get(k) : null;
+    }
+    set(k, v) {
+      this._m.set(k, String(v));
+    }
+  };
+  setGlobal("__PW_USP__", WxUSP);
+  setGlobal("URLSearchParams", WxUSP);
+  const WxTD = typeof g.TextDecoder === "function" && g.TextDecoder || typeof TextDecoder === "function" && TextDecoder || class TextDecoder {
+    decode(input) {
+      const u8 = input instanceof ArrayBuffer ? new Uint8Array(input) : ArrayBuffer.isView(input) ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength) : new Uint8Array(0);
+      let out = "";
+      for (let i = 0; i < u8.length; ) {
+        const b0 = u8[i++];
+        if (b0 < 128) {
+          out += String.fromCharCode(b0);
+        } else if ((b0 & 224) === 192) {
+          out += String.fromCharCode((b0 & 31) << 6 | u8[i++] & 63);
+        } else if ((b0 & 240) === 224) {
+          out += String.fromCharCode((b0 & 15) << 12 | (u8[i++] & 63) << 6 | u8[i++] & 63);
+        } else {
+          const cp = ((b0 & 7) << 18 | (u8[i++] & 63) << 12 | (u8[i++] & 63) << 6 | u8[i++] & 63) - 65536;
+          out += String.fromCharCode(55296 + (cp >> 10), 56320 + (cp & 1023));
         }
       }
-      has(k) {
-        return this._m.has(k);
-      }
-      get(k) {
-        return this._m.has(k) ? this._m.get(k) : null;
-      }
-      set(k, v) {
-        this._m.set(k, String(v));
-      }
-    });
-  }
-  if (typeof g.TextDecoder !== "function" && typeof TextDecoder !== "function") {
-    setGlobal("TextDecoder", class TextDecoder {
-      decode(input) {
-        const u8 = input instanceof ArrayBuffer ? new Uint8Array(input) : ArrayBuffer.isView(input) ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength) : new Uint8Array(0);
-        let out = "";
-        for (let i = 0; i < u8.length; ) {
-          const b0 = u8[i++];
-          if (b0 < 128) {
-            out += String.fromCharCode(b0);
-          } else if ((b0 & 224) === 192) {
-            out += String.fromCharCode((b0 & 31) << 6 | u8[i++] & 63);
-          } else if ((b0 & 240) === 224) {
-            out += String.fromCharCode((b0 & 15) << 12 | (u8[i++] & 63) << 6 | u8[i++] & 63);
-          } else {
-            const cp = ((b0 & 7) << 18 | (u8[i++] & 63) << 12 | (u8[i++] & 63) << 6 | u8[i++] & 63) - 65536;
-            out += String.fromCharCode(55296 + (cp >> 10), 56320 + (cp & 1023));
-          }
-        }
-        return out;
-      }
-    });
-  }
-  setGlobal("localStorage", {
+      return out;
+    }
+  };
+  setGlobal("__PW_TD__", WxTD);
+  setGlobal("TextDecoder", WxTD);
+  const wxLS = {
     getItem: (k) => {
       try {
         const v = wx.getStorageSync(k);
@@ -352,11 +354,14 @@ if (isWX) {
       } catch (e) {
       }
     }
-  });
+  };
+  setGlobal("__PW_LS__", wxLS);
+  setGlobal("localStorage", wxLS);
   if (typeof wx.createWebAudioContext === "function") {
     const WxAC = function() {
       return wx.createWebAudioContext();
     };
+    setGlobal("__PW_AC__", WxAC);
     setGlobal("AudioContext", WxAC);
     setGlobal("webkitAudioContext", WxAC);
   }
@@ -412,35 +417,38 @@ if (isWX) {
       return out.buffer;
     }
   }
+  setGlobal("__PW_BLOB__", WxBlob);
   setGlobal("Blob", WxBlob);
-  const urlObj = typeof URL !== "undefined" && URL || g.URL || {};
-  setProp(urlObj, "createObjectURL", (blob) => {
-    const ext = ((blob == null ? void 0 : blob.type) || "").includes("webp") ? "webp" : ((blob == null ? void 0 : blob.type) || "").includes("jpeg") ? "jpg" : "png";
-    const path = `${wx.env.USER_DATA_PATH}/pw_tmp_${++blobSeq}.${ext}`;
-    const chunks = [];
-    let total = 0;
-    for (const p of blob.parts || []) {
-      const u8 = p instanceof ArrayBuffer ? new Uint8Array(p) : ArrayBuffer.isView(p) ? new Uint8Array(p.buffer, p.byteOffset, p.byteLength) : new Uint8Array(0);
-      chunks.push(u8);
-      total += u8.byteLength;
-    }
-    const out = new Uint8Array(total);
-    let off = 0;
-    for (const c of chunks) {
-      out.set(c, off);
-      off += c.byteLength;
-    }
-    fs.writeFileSync(path, out.buffer);
-    return path;
-  });
-  setProp(urlObj, "revokeObjectURL", (path) => {
-    if (typeof path === "string" && path.includes("pw_tmp_")) {
-      try {
-        fs.unlink({ filePath: path });
-      } catch (e) {
+  const urlObj = {
+    createObjectURL: (blob) => {
+      const ext = ((blob == null ? void 0 : blob.type) || "").includes("webp") ? "webp" : ((blob == null ? void 0 : blob.type) || "").includes("jpeg") ? "jpg" : "png";
+      const path = `${wx.env.USER_DATA_PATH}/pw_tmp_${++blobSeq}.${ext}`;
+      const chunks = [];
+      let total = 0;
+      for (const p of blob.parts || []) {
+        const u8 = p instanceof ArrayBuffer ? new Uint8Array(p) : ArrayBuffer.isView(p) ? new Uint8Array(p.buffer, p.byteOffset, p.byteLength) : new Uint8Array(0);
+        chunks.push(u8);
+        total += u8.byteLength;
+      }
+      const out = new Uint8Array(total);
+      let off = 0;
+      for (const c of chunks) {
+        out.set(c, off);
+        off += c.byteLength;
+      }
+      fs.writeFileSync(path, out.buffer);
+      return path;
+    },
+    revokeObjectURL: (path) => {
+      if (typeof path === "string" && path.includes("pw_tmp_")) {
+        try {
+          fs.unlink({ filePath: path });
+        } catch (e) {
+        }
       }
     }
-  });
+  };
+  setGlobal("__PW_URL__", urlObj);
   setGlobal("URL", urlObj);
   const resolveAssetUrl = (url) => {
     const s = String(url);
@@ -480,7 +488,7 @@ if (isWX) {
       img.src = path;
     });
   });
-  setGlobal("fetch", async (input) => {
+  const wxFetch = async (input) => {
     const raw = typeof input === "string" ? input : input.url;
     const url = resolveAssetUrl(raw);
     const isJson = /\.json($|\?)/i.test(url);
@@ -492,7 +500,7 @@ if (isWX) {
         status: 200,
         headers: { get: () => null },
         arrayBuffer: async () => ab,
-        blob: async () => new g.Blob([ab]),
+        blob: async () => new WxBlob([ab]),
         text: async () => "",
         json: async () => JSON.parse("null")
       };
@@ -511,13 +519,15 @@ if (isWX) {
             arrayBuffer: async () => res.data instanceof ArrayBuffer ? res.data : new ArrayBuffer(0),
             text: async () => typeof res.data === "string" ? res.data : JSON.stringify(res.data),
             json: async () => typeof res.data === "string" ? JSON.parse(res.data) : res.data,
-            blob: async () => new g.Blob([res.data])
+            blob: async () => new WxBlob([res.data])
           });
         },
         fail: (err) => reject(new Error((err == null ? void 0 : err.errMsg) || `wx.request failed: ${url}`))
       });
     });
-  });
+  };
+  setGlobal("__PW_FETCH__", wxFetch);
+  setGlobal("fetch", wxFetch);
 }
 var patchCanvas;
 var makeStub;

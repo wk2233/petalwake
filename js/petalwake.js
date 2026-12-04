@@ -1,3 +1,4 @@
+var __pwG=(typeof GameGlobal!=='undefined'?GameGlobal:globalThis);var window=__pwG.__PW_WIN__||__pwG;var document=__pwG.__PW_DOC__||document;var fetch=__pwG.__PW_FETCH__||fetch;var Blob=__pwG.__PW_BLOB__||Blob;var URL=__pwG.__PW_URL__||URL;var URLSearchParams=__pwG.__PW_USP__||URLSearchParams;var TextDecoder=__pwG.__PW_TD__||TextDecoder;var Image=__pwG.__PW_IMG__||Image;var localStorage=__pwG.__PW_LS__||localStorage;var AudioContext=__pwG.__PW_AC__||AudioContext;
 var __defProp = Object.defineProperty;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __esm = (fn, res, err) => function __init() {

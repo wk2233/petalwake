@@ -177,21 +177,21 @@ if (isWX) {
   setGlobal('addEventListener', addWinListener);
   setGlobal('removeEventListener', removeWinListener);
 
-  // Patch existing sandbox document directly (WAGameSubContext / DevTools may make `document` non-writable)
-  const doc = (typeof document !== 'undefined' && document) || g.document || {};
+  // Always create a fresh, writable document object on GameGlobal.__PW_DOC__ so WeChat's
+  // frozen/sandboxed `document` in WAGameSubContext can never block getElementById/createElement.
   const createEl = (tag) => {
     const t = String(tag).toLowerCase();
     if (t === 'canvas') return patchCanvas(wx.createCanvas(), 256, 256);
     if (t === 'img' || t === 'image') return wx.createImage();
     return makeStub(t);
   };
-  const docPatches = {
+  const doc = {
     hidden: false,
     visibilityState: 'visible',
     pointerLockElement: null,
-    head: doc.head || makeStub('head'),
-    body: doc.body || makeStub('body'),
-    documentElement: doc.documentElement || makeStub('html'),
+    head: makeStub('head'),
+    body: makeStub('body'),
+    documentElement: makeStub('html'),
     getElementById: getStub,
     querySelector: (sel) => (sel === '#view' ? mainCanvas : makeStub('div')),
     querySelectorAll: () => [],
@@ -201,10 +201,13 @@ if (isWX) {
     removeEventListener: removeWinListener,
     exitPointerLock: () => {},
   };
-  for (const [k, v] of Object.entries(docPatches)) setProp(doc, k, v);
+  setGlobal('__PW_DOC__', doc);
+  setGlobal('__PW_WIN__', g);
   setGlobal('document', doc);
 
-  setGlobal('Image', function () { return wx.createImage(); });
+  const WxImage = function () { return wx.createImage(); };
+  setGlobal('__PW_IMG__', WxImage);
+  setGlobal('Image', WxImage);
   setGlobal('HTMLCanvasElement', mainCanvas.constructor || function () {});
   setGlobal('HTMLElement', function () {});
   setGlobal('HTMLImageElement', function () {});
@@ -220,8 +223,9 @@ if (isWX) {
   if (!g.performance) setGlobal('performance', (typeof performance !== 'undefined' ? performance : null) || { now: () => Date.now() });
 
   // URLSearchParams polyfill (not built into WeChat Mini Game runtime)
-  if (typeof g.URLSearchParams !== 'function' && typeof URLSearchParams !== 'function') {
-    setGlobal('URLSearchParams', class URLSearchParams {
+  const WxUSP = (typeof g.URLSearchParams === 'function' && g.URLSearchParams)
+    || (typeof URLSearchParams === 'function' && URLSearchParams)
+    || class URLSearchParams {
       constructor(init = '') {
         this._m = new Map();
         const s = String(init).replace(/^\?/, '');
@@ -237,12 +241,14 @@ if (isWX) {
       has(k) { return this._m.has(k); }
       get(k) { return this._m.has(k) ? this._m.get(k) : null; }
       set(k, v) { this._m.set(k, String(v)); }
-    });
-  }
+    };
+  setGlobal('__PW_USP__', WxUSP);
+  setGlobal('URLSearchParams', WxUSP);
 
   // TextDecoder polyfill (used by GLTFLoader for .glb JSON header)
-  if (typeof g.TextDecoder !== 'function' && typeof TextDecoder !== 'function') {
-    setGlobal('TextDecoder', class TextDecoder {
+  const WxTD = (typeof g.TextDecoder === 'function' && g.TextDecoder)
+    || (typeof TextDecoder === 'function' && TextDecoder)
+    || class TextDecoder {
       decode(input) {
         const u8 = input instanceof ArrayBuffer ? new Uint8Array(input)
           : ArrayBuffer.isView(input) ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
@@ -260,11 +266,12 @@ if (isWX) {
         }
         return out;
       }
-    });
-  }
+    };
+  setGlobal('__PW_TD__', WxTD);
+  setGlobal('TextDecoder', WxTD);
 
   // localStorage
-  setGlobal('localStorage', {
+  const wxLS = {
     getItem: (k) => {
       try {
         const v = wx.getStorageSync(k);
@@ -273,11 +280,14 @@ if (isWX) {
     },
     setItem: (k, v) => { try { wx.setStorageSync(k, String(v)); } catch {} },
     removeItem: (k) => { try { wx.removeStorageSync(k); } catch {} },
-  });
+  };
+  setGlobal('__PW_LS__', wxLS);
+  setGlobal('localStorage', wxLS);
 
   // Web Audio
   if (typeof wx.createWebAudioContext === 'function') {
     const WxAC = function () { return wx.createWebAudioContext(); };
+    setGlobal('__PW_AC__', WxAC);
     setGlobal('AudioContext', WxAC);
     setGlobal('webkitAudioContext', WxAC);
   }
@@ -333,30 +343,33 @@ if (isWX) {
       return out.buffer;
     }
   }
+  setGlobal('__PW_BLOB__', WxBlob);
   setGlobal('Blob', WxBlob);
 
-  const urlObj = (typeof URL !== 'undefined' && URL) || g.URL || {};
-  setProp(urlObj, 'createObjectURL', (blob) => {
-    const ext = (blob?.type || '').includes('webp') ? 'webp' : (blob?.type || '').includes('jpeg') ? 'jpg' : 'png';
-    const path = `${wx.env.USER_DATA_PATH}/pw_tmp_${++blobSeq}.${ext}`;
-    const chunks = [];
-    let total = 0;
-    for (const p of blob.parts || []) {
-      const u8 = p instanceof ArrayBuffer ? new Uint8Array(p) : ArrayBuffer.isView(p) ? new Uint8Array(p.buffer, p.byteOffset, p.byteLength) : new Uint8Array(0);
-      chunks.push(u8);
-      total += u8.byteLength;
-    }
-    const out = new Uint8Array(total);
-    let off = 0;
-    for (const c of chunks) { out.set(c, off); off += c.byteLength; }
-    fs.writeFileSync(path, out.buffer);
-    return path;
-  });
-  setProp(urlObj, 'revokeObjectURL', (path) => {
-    if (typeof path === 'string' && path.includes('pw_tmp_')) {
-      try { fs.unlink({ filePath: path }); } catch {}
-    }
-  });
+  const urlObj = {
+    createObjectURL: (blob) => {
+      const ext = (blob?.type || '').includes('webp') ? 'webp' : (blob?.type || '').includes('jpeg') ? 'jpg' : 'png';
+      const path = `${wx.env.USER_DATA_PATH}/pw_tmp_${++blobSeq}.${ext}`;
+      const chunks = [];
+      let total = 0;
+      for (const p of blob.parts || []) {
+        const u8 = p instanceof ArrayBuffer ? new Uint8Array(p) : ArrayBuffer.isView(p) ? new Uint8Array(p.buffer, p.byteOffset, p.byteLength) : new Uint8Array(0);
+        chunks.push(u8);
+        total += u8.byteLength;
+      }
+      const out = new Uint8Array(total);
+      let off = 0;
+      for (const c of chunks) { out.set(c, off); off += c.byteLength; }
+      fs.writeFileSync(path, out.buffer);
+      return path;
+    },
+    revokeObjectURL: (path) => {
+      if (typeof path === 'string' && path.includes('pw_tmp_')) {
+        try { fs.unlink({ filePath: path }); } catch {}
+      }
+    },
+  };
+  setGlobal('__PW_URL__', urlObj);
   setGlobal('URL', urlObj);
 
   // URL resolver: ./assets/... -> remote HTTPS CDN
@@ -457,7 +470,7 @@ if (isWX) {
   });
 
   // fetch() polyfill
-  setGlobal('fetch', async (input) => {
+  const wxFetch = async (input) => {
     const raw = typeof input === 'string' ? input : input.url;
     const url = resolveAssetUrl(raw);
     const isJson = /\.json($|\?)/i.test(url);
@@ -470,7 +483,7 @@ if (isWX) {
         status: 200,
         headers: { get: () => null },
         arrayBuffer: async () => ab,
-        blob: async () => new g.Blob([ab]),
+        blob: async () => new WxBlob([ab]),
         text: async () => '',
         json: async () => JSON.parse('null'),
       };
@@ -490,11 +503,13 @@ if (isWX) {
             arrayBuffer: async () => (res.data instanceof ArrayBuffer ? res.data : new ArrayBuffer(0)),
             text: async () => (typeof res.data === 'string' ? res.data : JSON.stringify(res.data)),
             json: async () => (typeof res.data === 'string' ? JSON.parse(res.data) : res.data),
-            blob: async () => new g.Blob([res.data]),
+            blob: async () => new WxBlob([res.data]),
           });
         },
         fail: (err) => reject(new Error(err?.errMsg || `wx.request failed: ${url}`)),
       });
     });
-  });
+  };
+  setGlobal('__PW_FETCH__', wxFetch);
+  setGlobal('fetch', wxFetch);
 }
