@@ -383,6 +383,7 @@ if (isWX) {
     setGlobal("webkitAudioContext", WxAC);
   }
   const wrapTouch = (type, e) => {
+    var _a;
     const ev = {
       type,
       touches: e.touches || [],
@@ -394,7 +395,9 @@ if (isWX) {
       }
     };
     if (g.__wxOnTouch) g.__wxOnTouch(type, ev);
-    mainCanvas.dispatchEvent(ev);
+    if ((_a = mainCanvas._listeners) == null ? void 0 : _a[type]) {
+      for (const fn of mainCanvas._listeners[type].slice()) fn(ev);
+    }
     dispatchWin(ev);
   };
   wx.onTouchStart((e) => wrapTouch("touchstart", e));

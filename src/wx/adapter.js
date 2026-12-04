@@ -320,7 +320,9 @@ if (isWX) {
       stopPropagation: () => {},
     };
     if (g.__wxOnTouch) g.__wxOnTouch(type, ev);
-    mainCanvas.dispatchEvent(ev);
+    if (mainCanvas._listeners?.[type]) {
+      for (const fn of mainCanvas._listeners[type].slice()) fn(ev);
+    }
     dispatchWin(ev);
   };
   wx.onTouchStart((e) => wrapTouch('touchstart', e));
