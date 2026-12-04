@@ -11,80 +11,97 @@ const SURF = { NONE: 0, WATER: 1, FLOWERS: 2, GRASS: 3, ROCK: 4, SAND: 5 };
 export class Sound {
   constructor() {
     this.ctx = null;
+    this._ok = false;
     this.muted = false;
     this.t = 0;
     this.gust = 0;
   }
 
   start() {
-    if (this.ctx) { this.ctx.resume(); return; }
+    if (this.ctx) { try { this.ctx.resume?.(); } catch {} return; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
-    const ctx = (this.ctx = new AC());
-    const out = (this.master = ctx.createGain());
-    out.gain.value = 0;
-    const comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -14; comp.ratio.value = 3; comp.attack.value = 0.01; comp.release.value = 0.3;
-    out.connect(comp).connect(ctx.destination);
-    out.gain.linearRampToValueAtTime(0.9, ctx.currentTime + 2.5);
-
-    // shared noise bed
-    const len = ctx.sampleRate * 4;
-    const buf = ctx.createBuffer(2, len, ctx.sampleRate);
-    for (let c = 0; c < 2; c++) {
-      const d = buf.getChannelData(c);
-      let b0 = 0, b1 = 0, b2 = 0;
-      for (let i = 0; i < len; i++) {
-        // pink-ish (Paul Kellet's economy filter)
-        const w = Math.random() * 2 - 1;
-        b0 = 0.99765 * b0 + w * 0.0990460; b1 = 0.96300 * b1 + w * 0.2965164; b2 = 0.57000 * b2 + w * 1.0526913;
-        d[i] = (b0 + b1 + b2 + w * 0.1848) * 0.22;
+    try {
+      const ctx = new AC();
+      const out = (this.master = ctx.createGain());
+      out.gain.value = 0;
+      if (typeof ctx.createDynamicsCompressor === 'function') {
+        const comp = ctx.createDynamicsCompressor();
+        comp.threshold.value = -14; comp.ratio.value = 3; comp.attack.value = 0.01; comp.release.value = 0.3;
+        out.connect(comp).connect(ctx.destination);
+      } else {
+        out.connect(ctx.destination);
       }
+      out.gain.linearRampToValueAtTime?.(0.9, ctx.currentTime + 2.5);
+
+      // shared noise bed
+      const len = ctx.sampleRate * 4;
+      const buf = ctx.createBuffer(2, len, ctx.sampleRate);
+      for (let c = 0; c < 2; c++) {
+        const d = buf.getChannelData(c);
+        let b0 = 0, b1 = 0, b2 = 0;
+        for (let i = 0; i < len; i++) {
+          // pink-ish (Paul Kellet's economy filter)
+          const w = Math.random() * 2 - 1;
+          b0 = 0.99765 * b0 + w * 0.0990460; b1 = 0.96300 * b1 + w * 0.2965164; b2 = 0.57000 * b2 + w * 1.0526913;
+          d[i] = (b0 + b1 + b2 + w * 0.1848) * 0.22;
+        }
+      }
+      this.noiseBuf = buf;      // (the one-shots below cut their rushes of air from it too)
+      const noise = (rate = 1) => { const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; s.playbackRate.value = rate; s.start(0, Math.random() * 3); return s; };
+      const band = (type, f, q) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; return b; };
+      const gain = (v = 0) => { const g = ctx.createGain(); g.gain.value = v; return g; };
+
+      // wind: body + hiss. The body's band is wide and barely moves; speed is heard as loudness and
+      // as more hiss on top, not as a rising note.
+      this.windF = band('bandpass', 420, 0.35);
+      this.windG = gain(0);
+      this.pan = typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : gain(1);
+      noise(1).connect(this.windF).connect(this.windG).connect(this.pan).connect(out);
+      this.hissF = band('highpass', 2600, 0.5);
+      this.hissG = gain(0);
+      noise(1.31).connect(this.hissF).connect(this.hissG).connect(this.pan);
+      this.rumF = band('lowpass', 130, 0.7);
+      this.rumG = gain(0);
+      noise(0.71).connect(this.rumF).connect(this.rumG).connect(out);
+
+      // skim layer
+      this.skimF = band('bandpass', 3000, 0.8);
+      this.skimG = gain(0);
+      noise(1.17).connect(this.skimF).connect(this.skimG).connect(this.pan);
+
+      // surf
+      this.surfF = band('lowpass', 520, 0.4);
+      this.surfG = gain(0);
+      noise(0.83).connect(this.surfF).connect(this.surfG).connect(out);
+
+      // reverb for the chimes: exponentially decaying noise (optional in WeChat WebAudio)
+      if (typeof ctx.createConvolver === 'function') {
+        const irLen = ctx.sampleRate * 3.2;
+        const ir = ctx.createBuffer(2, irLen, ctx.sampleRate);
+        for (let c = 0; c < 2; c++) {
+          const d = ir.getChannelData(c);
+          for (let i = 0; i < irLen; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / irLen, 2.6);
+        }
+        this.rev = ctx.createConvolver();
+        this.rev.buffer = ir;
+        this.revG = gain(0.5);
+        this.rev.connect(this.revG).connect(out);
+      } else {
+        this.rev = null;
+      }
+      this.ctx = ctx;
+      this._ok = true;
+    } catch (e) {
+      console.warn('Procedural audio disabled:', e);
+      this.ctx = null;
+      this._ok = false;
     }
-    this.noiseBuf = buf;      // (the one-shots below cut their rushes of air from it too)
-    const noise = (rate = 1) => { const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; s.playbackRate.value = rate; s.start(0, Math.random() * 3); return s; };
-    const band = (type, f, q) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; return b; };
-    const gain = (v = 0) => { const g = ctx.createGain(); g.gain.value = v; return g; };
-
-    // wind: body + hiss. The body's band is wide and barely moves; speed is heard as loudness and
-    // as more hiss on top, not as a rising note.
-    this.windF = band('bandpass', 420, 0.35);
-    this.windG = gain(0);
-    this.pan = ctx.createStereoPanner ? ctx.createStereoPanner() : gain(1);
-    noise(1).connect(this.windF).connect(this.windG).connect(this.pan).connect(out);
-    this.hissF = band('highpass', 2600, 0.5);
-    this.hissG = gain(0);
-    noise(1.31).connect(this.hissF).connect(this.hissG).connect(this.pan);
-    this.rumF = band('lowpass', 130, 0.7);
-    this.rumG = gain(0);
-    noise(0.71).connect(this.rumF).connect(this.rumG).connect(out);
-
-    // skim layer
-    this.skimF = band('bandpass', 3000, 0.8);
-    this.skimG = gain(0);
-    noise(1.17).connect(this.skimF).connect(this.skimG).connect(this.pan);
-
-    // surf
-    this.surfF = band('lowpass', 520, 0.4);
-    this.surfG = gain(0);
-    noise(0.83).connect(this.surfF).connect(this.surfG).connect(out);
-
-    // reverb for the chimes: exponentially decaying noise
-    const irLen = ctx.sampleRate * 3.2;
-    const ir = ctx.createBuffer(2, irLen, ctx.sampleRate);
-    for (let c = 0; c < 2; c++) {
-      const d = ir.getChannelData(c);
-      for (let i = 0; i < irLen; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / irLen, 2.6);
-    }
-    this.rev = ctx.createConvolver();
-    this.rev.buffer = ir;
-    this.revG = gain(0.5);
-    this.rev.connect(this.revG).connect(out);
   }
 
   /** A bell; n picks the note so successive seeds climb a scale. */
   chime(n = 0) {
-    if (!this.ctx || this.muted) return;
+    if (!this._ok || !this.ctx || this.muted) return;
     const ctx = this.ctx, t = ctx.currentTime;
     const scale = [587.33, 659.25, 739.99, 880.0, 987.77, 1174.66, 1318.51, 1479.98];
     const f = scale[n % scale.length] * (n % 16 >= 8 ? 2 : 1) * 0.5;
@@ -92,14 +109,14 @@ export class Sound {
       const o = ctx.createOscillator(), g = ctx.createGain();
       o.type = 'sine'; o.frequency.value = f * mul;
       g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(amp, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0004, t + dur);
-      o.connect(g); g.connect(this.master); g.connect(this.rev);
+      o.connect(g); g.connect(this.master); if (this.rev) g.connect(this.rev);
       o.start(t); o.stop(t + dur + 0.05);
     }
   }
 
   /** A treasure found: a short run of bells rising to a held one. One-shot, like the chime. */
   treasure(n = 0) {
-    if (!this.ctx || this.muted) return;
+    if (!this._ok || !this.ctx || this.muted) return;
     const ctx = this.ctx, t0 = ctx.currentTime;
     const root = [392.0, 440.0, 493.88, 523.25][n % 4];
     [1, 1.25, 1.5, 2, 2.5].forEach((ratio, i) => {
@@ -108,7 +125,7 @@ export class Sound {
         const o = ctx.createOscillator(), g = ctx.createGain();
         o.type = 'sine'; o.frequency.value = root * ratio * mul;
         g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(amp, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0004, t + dur);
-        o.connect(g); g.connect(this.master); g.connect(this.rev);
+        o.connect(g); g.connect(this.master); if (this.rev) g.connect(this.rev);
         o.start(t); o.stop(t + dur + 0.05);
       }
     });
@@ -116,12 +133,13 @@ export class Sound {
 
   /** One bell note at time t (the chime's voice), for the short runs below. */
   _bell(f, t, amp = 0.1, dur = 1.4) {
+    if (!this._ok || !this.ctx) return;
     const ctx = this.ctx;
     for (const [mul, a, d] of [[1, amp, dur], [2.76, amp * 0.3, dur * 0.55], [5.4, amp * 0.12, dur * 0.3]]) {
       const o = ctx.createOscillator(), g = ctx.createGain();
       o.type = 'sine'; o.frequency.value = f * mul;
       g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(a, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0004, t + d);
-      o.connect(g); g.connect(this.master); g.connect(this.rev);
+      o.connect(g); g.connect(this.master); if (this.rev) g.connect(this.rev);
       o.start(t); o.stop(t + d + 0.05);
     }
   }
@@ -184,7 +202,7 @@ export class Sound {
   /** @param s { speed, boosting, contact, surface, roll, shore (0..1 nearness to the sea), agl } */
   update(dt, s) {
     const ctx = this.ctx;
-    if (!ctx) return;
+    if (!this._ok || !ctx || !this.windF) return;
     this.t += dt;
     const t = ctx.currentTime, k = 0.12;
     const v = Math.min(s.speed / 90, 1);
