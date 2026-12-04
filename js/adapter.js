@@ -1,1 +1,481 @@
-var O=typeof wx!="undefined"&&typeof wx.createCanvas=="function";if(O){let y=function(t,e,o){return t.style||(t.style={}),e&&o&&(t.width=e,t.height=o),t.addEventListener||(t._listeners={},t.addEventListener=(i,a)=>{(t._listeners[i]||(t._listeners[i]=[])).push(a)},t.removeEventListener=(i,a)=>{let r=t._listeners[i];if(!r)return;let c=r.indexOf(a);c>=0&&r.splice(c,1)},t.dispatchEvent=i=>{let a=t._listeners[i.type];if(a)for(let r of a.slice())r(i)}),t.getBoundingClientRect||(t.getBoundingClientRect=()=>({left:0,top:0,width:n.innerWidth||l.windowWidth,height:n.innerHeight||l.windowHeight,right:n.innerWidth||l.windowWidth,bottom:n.innerHeight||l.windowHeight})),t.focus||(t.focus=()=>{}),t},u=function(t="div"){let e=new Set,o={tagName:t.toUpperCase(),style:{},dataset:{},hidden:!1,textContent:"",innerHTML:"",children:[],className:"",classList:{add:(...i)=>i.forEach(a=>e.add(a)),remove:(...i)=>i.forEach(a=>e.delete(a)),toggle:(i,a)=>a===void 0?e.has(i)?(e.delete(i),!1):(e.add(i),!0):a?(e.add(i),!0):(e.delete(i),!1),contains:i=>e.has(i)},appendChild:i=>(o.children.push(i),i),removeChild:i=>{let a=o.children.indexOf(i);a>=0&&o.children.splice(a,1)},addEventListener:()=>{},removeEventListener:()=>{},querySelector:()=>u("div"),querySelectorAll:()=>[],getBoundingClientRect:()=>({left:0,top:0,width:140,height:140,right:140,bottom:140}),setAttribute:()=>{},getAttribute:()=>null};return o},v=function(t,e){let o=_(t),i=P(o);try{return d.accessSync(i),e==null||e(1,1,1),Promise.resolve(i)}catch(a){}return new Promise((a,r)=>{S.push(()=>new Promise(c=>{let s=wx.downloadFile({url:o,success:f=>{if(f.statusCode>=200&&f.statusCode<300){try{d.copyFileSync(f.tempFilePath,i)}catch(R){}e==null||e(1,1,1),a(T(i)?i:f.tempFilePath)}else r(new Error(`HTTP ${f.statusCode} for ${o}`));c()},fail:f=>{r(new Error((f==null?void 0:f.errMsg)||`downloadFile failed: ${o}`)),c()}});e&&s&&typeof s.onProgressUpdate=="function"&&s.onProgressUpdate(f=>{let R=f.totalBytesExpectedToWrite>0?f.totalBytesWritten/f.totalBytesExpectedToWrite:(f.progress||0)/100;e(Math.min(.99,R),f.totalBytesWritten||0,f.totalBytesExpectedToWrite||0)})})),C()})},T=function(t){try{return d.accessSync(t),!0}catch(e){return!1}},L=function(t){return new Promise((e,o)=>{d.readFile({filePath:t,success:i=>e(i.data),fail:i=>o(new Error((i==null?void 0:i.errMsg)||`readFile failed: ${t}`))})})};I=y,M=u,k=v,F=T,$=L;let n=typeof GameGlobal!="undefined"?GameGlobal:typeof globalThis!="undefined"?globalThis:window;n.__WX__=!0,n.__PW_ASSET_BASE__=n.__PW_ASSET_BASE__||"https://wk2233.github.io/petalwake/assets",typeof wx.onError=="function"&&wx.onError(t=>{let e=(t==null?void 0:t.message)||String(t);console.error("[PW wx.onError]",e),n.__PW_SHOW_ERR__&&n.__PW_SHOW_ERR__(e)}),typeof wx.onUnhandledRejection=="function"&&wx.onUnhandledRejection(t=>{var o;let e=((o=t==null?void 0:t.reason)==null?void 0:o.message)||String((t==null?void 0:t.reason)||t);console.error("[PW unhandledRejection]",e),n.__PW_SHOW_ERR__&&n.__PW_SHOW_ERR__(e)});let l=typeof wx.getWindowInfo=="function"?wx.getWindowInfo():wx.getSystemInfoSync(),d=wx.getFileSystemManager(),A=`${wx.env.USER_DATA_PATH}/pw_cache`;try{d.mkdirSync(A,!0)}catch(t){}let h=wx.createCanvas();n.__wxMainCanvas=h;let g=l.pixelRatio||1,b=l.windowWidth||375,E=l.windowHeight||667;y(h,Math.round(b*g),Math.round(E*g));let p=new Map,U=t=>t==="view"?h:(p.has(t)||p.set(t,u("div")),p.get(t)),w={};n.window=n,n.self=n,n.innerWidth=b,n.innerHeight=E,n.devicePixelRatio=g,n.ontouchstart=null,n.navigator=n.navigator||{userAgent:"WeChatMiniGame",platform:l.platform||"iOS",maxTouchPoints:5,language:"zh-CN"},n.navigator.maxTouchPoints||(n.navigator.maxTouchPoints=5),n.location={protocol:"https:",hostname:"wk2233.github.io",host:"wk2233.github.io",pathname:"/petalwake/",search:"?mobile",href:"https://wk2233.github.io/petalwake/?mobile"},n.addEventListener=(t,e)=>{(w[t]||(w[t]=[])).push(e)},n.removeEventListener=(t,e)=>{let o=w[t];if(!o)return;let i=o.indexOf(e);i>=0&&o.splice(i,1)};let W=t=>{let e=w[t.type];if(e)for(let o of e.slice())o(t)};if(n.document={hidden:!1,visibilityState:"visible",pointerLockElement:null,head:u("head"),body:u("body"),documentElement:u("html"),getElementById:U,querySelector:t=>t==="#view"?h:u("div"),querySelectorAll:()=>[],createElement:t=>{let e=String(t).toLowerCase();return e==="canvas"?y(wx.createCanvas(),256,256):e==="img"||e==="image"?wx.createImage():u(e)},createElementNS:(t,e)=>n.document.createElement(e),addEventListener:n.addEventListener,removeEventListener:n.removeEventListener,exitPointerLock:()=>{}},n.Image=function(){return wx.createImage()},n.HTMLCanvasElement=h.constructor||function(){},n.HTMLElement=function(){},n.HTMLImageElement=function(){},!n.requestAnimationFrame){let t=typeof requestAnimationFrame=="function"?requestAnimationFrame:e=>setTimeout(()=>e(Date.now()),16);n.requestAnimationFrame=t}if(!n.cancelAnimationFrame){let t=typeof cancelAnimationFrame=="function"?cancelAnimationFrame:clearTimeout;n.cancelAnimationFrame=t}n.performance||(n.performance=(typeof performance!="undefined"?performance:null)||{now:()=>Date.now()}),typeof n.URLSearchParams!="function"&&(n.URLSearchParams=class{constructor(e=""){this._m=new Map;let o=String(e).replace(/^\?/,"");if(o)for(let i of o.split("&")){if(!i)continue;let a=i.indexOf("="),r=decodeURIComponent(a<0?i:i.slice(0,a)),c=a<0?"":decodeURIComponent(i.slice(a+1));this._m.set(r,c)}}has(e){return this._m.has(e)}get(e){return this._m.has(e)?this._m.get(e):null}set(e,o){this._m.set(e,String(o))}}),typeof n.TextDecoder!="function"&&(n.TextDecoder=class{decode(e){let o=e instanceof ArrayBuffer?new Uint8Array(e):ArrayBuffer.isView(e)?new Uint8Array(e.buffer,e.byteOffset,e.byteLength):new Uint8Array(0),i="";for(let a=0;a<o.length;){let r=o[a++];if(r<128)i+=String.fromCharCode(r);else if((r&224)===192)i+=String.fromCharCode((r&31)<<6|o[a++]&63);else if((r&240)===224)i+=String.fromCharCode((r&15)<<12|(o[a++]&63)<<6|o[a++]&63);else{let c=((r&7)<<18|(o[a++]&63)<<12|(o[a++]&63)<<6|o[a++]&63)-65536;i+=String.fromCharCode(55296+(c>>10),56320+(c&1023))}}return i}}),n.localStorage={getItem:t=>{try{let e=wx.getStorageSync(t);return e===""||e===void 0?null:String(e)}catch(e){return null}},setItem:(t,e)=>{try{wx.setStorageSync(t,String(e))}catch(o){}},removeItem:t=>{try{wx.removeStorageSync(t)}catch(e){}}},typeof wx.createWebAudioContext=="function"&&(n.AudioContext=function(){return wx.createWebAudioContext()},n.webkitAudioContext=n.AudioContext);let m=(t,e)=>{let o={type:t,touches:e.touches||[],changedTouches:e.changedTouches||[],targetTouches:e.touches||[],preventDefault:()=>{},stopPropagation:()=>{}};n.__wxOnTouch&&n.__wxOnTouch(t,o),h.dispatchEvent(o),W(o)};wx.onTouchStart(t=>m("touchstart",t)),wx.onTouchMove(t=>m("touchmove",t)),wx.onTouchEnd(t=>m("touchend",t)),wx.onTouchCancel(t=>m("touchcancel",t)),typeof wx.onWindowResize=="function"&&wx.onWindowResize(t=>{n.innerWidth=t.windowWidth,n.innerHeight=t.windowHeight,W({type:"resize"})});let B=0;n.Blob=class{constructor(e=[],o={}){this.parts=e,this.type=o.type||""}async arrayBuffer(){let e=[],o=0;for(let r of this.parts){let c;r instanceof ArrayBuffer?c=new Uint8Array(r):ArrayBuffer.isView(r)?c=new Uint8Array(r.buffer,r.byteOffset,r.byteLength):c=new Uint8Array(0),e.push(c),o+=c.byteLength}let i=new Uint8Array(o),a=0;for(let r of e)i.set(r,a),a+=r.byteLength;return i.buffer}},n.URL=n.URL||{},n.URL.createObjectURL=t=>{let e=t.type.includes("webp")?"webp":t.type.includes("jpeg")?"jpg":"png",o=`${wx.env.USER_DATA_PATH}/pw_tmp_${++B}.${e}`,i=[],a=0;for(let s of t.parts||[]){let f=s instanceof ArrayBuffer?new Uint8Array(s):ArrayBuffer.isView(s)?new Uint8Array(s.buffer,s.byteOffset,s.byteLength):new Uint8Array(0);i.push(f),a+=f.byteLength}let r=new Uint8Array(a),c=0;for(let s of i)r.set(s,c),c+=s.byteLength;return d.writeFileSync(o,r.buffer),o},n.URL.revokeObjectURL=t=>{if(typeof t=="string"&&t.includes("pw_tmp_"))try{d.unlink({filePath:t})}catch(e){}};let _=t=>{let e=String(t);if(e.startsWith("http://")||e.startsWith("https://"))return e;let o=e.replace(/^\.\//,"").replace(/^\//,"");return o.startsWith("assets/")?`${n.__PW_ASSET_BASE__}/${o.slice(7)}`:e};n.__wxResolveUrl=_;let P=t=>{let e=t.replace(/^https?:\/\//,"").replace(/[^a-zA-Z0-9._-]/g,"_");return`${A}/${e.slice(-110)}`},H=6,x=0,S=[],C=()=>{for(;x<H&&S.length;){let t=S.shift();x++,t().finally(()=>{x--,C()})}};n.__wxDownloadWithProgress=async(t,e)=>{let o=await v(t,e);return L(o)},n.__wxLoadImage=async t=>{let e=await v(t);return new Promise((o,i)=>{let a=wx.createImage();a.onload=()=>o(a),a.onerror=r=>i(new Error(`Image load failed: ${t} (${(r==null?void 0:r.errMsg)||""})`)),a.src=e})},n.fetch=async t=>{let e=typeof t=="string"?t:t.url,o=_(e),i=/\.json($|\?)/i.test(o),a=/\.(txt|html|css|svg)($|\?)/i.test(o);if(o.includes("/assets/")&&!i&&!a){let r=await n.__wxDownloadWithProgress(o);return{ok:!0,status:200,headers:{get:()=>null},arrayBuffer:async()=>r,blob:async()=>new n.Blob([r]),text:async()=>"",json:async()=>JSON.parse("null")}}return new Promise((r,c)=>{wx.request({url:o,method:"GET",responseType:i||a?"text":"arraybuffer",success:s=>{let f=s.statusCode>=200&&s.statusCode<300;r({ok:f,status:s.statusCode,headers:{get:()=>null},arrayBuffer:async()=>s.data instanceof ArrayBuffer?s.data:new ArrayBuffer(0),text:async()=>typeof s.data=="string"?s.data:JSON.stringify(s.data),json:async()=>typeof s.data=="string"?JSON.parse(s.data):s.data,blob:async()=>new n.Blob([s.data])})},fail:s=>c(new Error((s==null?void 0:s.errMsg)||`wx.request failed: ${o}`))})})}}var I,M,k,F,$;
+// src/wx/adapter.js
+var isWX = typeof wx !== "undefined" && typeof wx.createCanvas === "function";
+if (isWX) {
+  let patchCanvas2 = function(c, w, h) {
+    if (!c.style) c.style = {};
+    if (w && h) {
+      c.width = w;
+      c.height = h;
+    }
+    if (!c.addEventListener) {
+      c._listeners = {};
+      c.addEventListener = (type, fn) => {
+        (c._listeners[type] || (c._listeners[type] = [])).push(fn);
+      };
+      c.removeEventListener = (type, fn) => {
+        const a = c._listeners[type];
+        if (!a) return;
+        const i = a.indexOf(fn);
+        if (i >= 0) a.splice(i, 1);
+      };
+      c.dispatchEvent = (ev) => {
+        const a = c._listeners[ev.type];
+        if (a) for (const fn of a.slice()) fn(ev);
+      };
+    }
+    if (!c.getBoundingClientRect) {
+      c.getBoundingClientRect = () => ({
+        left: 0,
+        top: 0,
+        width: g.innerWidth || winInfo.windowWidth,
+        height: g.innerHeight || winInfo.windowHeight,
+        right: g.innerWidth || winInfo.windowWidth,
+        bottom: g.innerHeight || winInfo.windowHeight
+      });
+    }
+    if (!c.focus) c.focus = () => {
+    };
+    return c;
+  }, makeStub2 = function(tag = "div") {
+    const classes = /* @__PURE__ */ new Set();
+    const el = {
+      tagName: tag.toUpperCase(),
+      style: {},
+      dataset: {},
+      hidden: false,
+      textContent: "",
+      innerHTML: "",
+      children: [],
+      className: "",
+      classList: {
+        add: (...c) => c.forEach((x) => classes.add(x)),
+        remove: (...c) => c.forEach((x) => classes.delete(x)),
+        toggle: (x, force) => force === void 0 ? classes.has(x) ? (classes.delete(x), false) : (classes.add(x), true) : force ? (classes.add(x), true) : (classes.delete(x), false),
+        contains: (x) => classes.has(x)
+      },
+      appendChild: (ch) => {
+        el.children.push(ch);
+        return ch;
+      },
+      removeChild: (ch) => {
+        const i = el.children.indexOf(ch);
+        if (i >= 0) el.children.splice(i, 1);
+      },
+      addEventListener: () => {
+      },
+      removeEventListener: () => {
+      },
+      querySelector: () => makeStub2("div"),
+      querySelectorAll: () => [],
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 140, height: 140, right: 140, bottom: 140 }),
+      setAttribute: () => {
+      },
+      getAttribute: () => null
+    };
+    return el;
+  }, downloadCached2 = function(rawUrl, onProgress) {
+    const url = resolveAssetUrl(rawUrl);
+    const local = cachePathFor(url);
+    try {
+      fs.accessSync(local);
+      onProgress == null ? void 0 : onProgress(1, 1, 1);
+      return Promise.resolve(local);
+    } catch (e) {
+    }
+    return new Promise((resolve, reject) => {
+      dlQueue.push(() => new Promise((done) => {
+        const task = wx.downloadFile({
+          url,
+          success: (res) => {
+            if (res.statusCode >= 200 && res.statusCode < 300) {
+              try {
+                fs.copyFileSync(res.tempFilePath, local);
+              } catch (e) {
+              }
+              onProgress == null ? void 0 : onProgress(1, 1, 1);
+              resolve(localExists2(local) ? local : res.tempFilePath);
+            } else {
+              reject(new Error(`HTTP ${res.statusCode} for ${url}`));
+            }
+            done();
+          },
+          fail: (err) => {
+            reject(new Error((err == null ? void 0 : err.errMsg) || `downloadFile failed: ${url}`));
+            done();
+          }
+        });
+        if (onProgress && task && typeof task.onProgressUpdate === "function") {
+          task.onProgressUpdate((p) => {
+            const frac = p.totalBytesExpectedToWrite > 0 ? p.totalBytesWritten / p.totalBytesExpectedToWrite : (p.progress || 0) / 100;
+            onProgress(Math.min(0.99, frac), p.totalBytesWritten || 0, p.totalBytesExpectedToWrite || 0);
+          });
+        }
+      }));
+      runNextDl();
+    });
+  }, localExists2 = function(p) {
+    try {
+      fs.accessSync(p);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }, readFileAB2 = function(filePath) {
+    return new Promise((resolve, reject) => {
+      fs.readFile({
+        filePath,
+        success: (r) => resolve(r.data),
+        fail: (e) => reject(new Error((e == null ? void 0 : e.errMsg) || `readFile failed: ${filePath}`))
+      });
+    });
+  };
+  patchCanvas = patchCanvas2, makeStub = makeStub2, downloadCached = downloadCached2, localExists = localExists2, readFileAB = readFileAB2;
+  const g = typeof GameGlobal !== "undefined" ? GameGlobal : typeof globalThis !== "undefined" ? globalThis : window;
+  g.__WX__ = true;
+  g.__PW_ASSET_BASE__ = g.__PW_ASSET_BASE__ || "https://wk2233.github.io/petalwake/assets";
+  if (typeof wx.onError === "function") {
+    wx.onError((err) => {
+      const msg = (err == null ? void 0 : err.message) || String(err);
+      console.error("[PW wx.onError]", msg);
+      if (g.__PW_SHOW_ERR__) g.__PW_SHOW_ERR__(msg);
+    });
+  }
+  if (typeof wx.onUnhandledRejection === "function") {
+    wx.onUnhandledRejection((res) => {
+      var _a;
+      const msg = ((_a = res == null ? void 0 : res.reason) == null ? void 0 : _a.message) || String((res == null ? void 0 : res.reason) || res);
+      console.error("[PW unhandledRejection]", msg);
+      if (g.__PW_SHOW_ERR__) g.__PW_SHOW_ERR__(msg);
+    });
+  }
+  const winInfo = typeof wx.getWindowInfo === "function" ? wx.getWindowInfo() : wx.getSystemInfoSync();
+  const fs = wx.getFileSystemManager();
+  const CACHE_DIR = `${wx.env.USER_DATA_PATH}/pw_cache`;
+  try {
+    fs.mkdirSync(CACHE_DIR, true);
+  } catch (e) {
+  }
+  const mainCanvas = wx.createCanvas();
+  g.__wxMainCanvas = mainCanvas;
+  const dpr = winInfo.pixelRatio || 1;
+  const W = winInfo.windowWidth || 375;
+  const H = winInfo.windowHeight || 667;
+  patchCanvas2(mainCanvas, Math.round(W * dpr), Math.round(H * dpr));
+  const stubCache = /* @__PURE__ */ new Map();
+  const getStub = (id) => {
+    if (id === "view") return mainCanvas;
+    if (!stubCache.has(id)) stubCache.set(id, makeStub2("div"));
+    return stubCache.get(id);
+  };
+  const winListeners = {};
+  g.window = g;
+  g.self = g;
+  g.innerWidth = W;
+  g.innerHeight = H;
+  g.devicePixelRatio = dpr;
+  g.ontouchstart = null;
+  g.navigator = g.navigator || {
+    userAgent: "WeChatMiniGame",
+    platform: winInfo.platform || "iOS",
+    maxTouchPoints: 5,
+    language: "zh-CN"
+  };
+  if (!g.navigator.maxTouchPoints) g.navigator.maxTouchPoints = 5;
+  g.location = {
+    protocol: "https:",
+    hostname: "wk2233.github.io",
+    host: "wk2233.github.io",
+    pathname: "/petalwake/",
+    search: "?mobile",
+    href: "https://wk2233.github.io/petalwake/?mobile"
+  };
+  g.addEventListener = (type, fn) => {
+    (winListeners[type] || (winListeners[type] = [])).push(fn);
+  };
+  g.removeEventListener = (type, fn) => {
+    const a = winListeners[type];
+    if (!a) return;
+    const i = a.indexOf(fn);
+    if (i >= 0) a.splice(i, 1);
+  };
+  const dispatchWin = (ev) => {
+    const a = winListeners[ev.type];
+    if (a) for (const fn of a.slice()) fn(ev);
+  };
+  g.document = {
+    hidden: false,
+    visibilityState: "visible",
+    pointerLockElement: null,
+    head: makeStub2("head"),
+    body: makeStub2("body"),
+    documentElement: makeStub2("html"),
+    getElementById: getStub,
+    querySelector: (sel) => sel === "#view" ? mainCanvas : makeStub2("div"),
+    querySelectorAll: () => [],
+    createElement: (tag) => {
+      const t = String(tag).toLowerCase();
+      if (t === "canvas") return patchCanvas2(wx.createCanvas(), 256, 256);
+      if (t === "img" || t === "image") return wx.createImage();
+      return makeStub2(t);
+    },
+    createElementNS: (_ns, tag) => g.document.createElement(tag),
+    addEventListener: g.addEventListener,
+    removeEventListener: g.removeEventListener,
+    exitPointerLock: () => {
+    }
+  };
+  g.Image = function() {
+    return wx.createImage();
+  };
+  g.HTMLCanvasElement = mainCanvas.constructor || function() {
+  };
+  g.HTMLElement = function() {
+  };
+  g.HTMLImageElement = function() {
+  };
+  if (!g.requestAnimationFrame) {
+    const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (cb) => setTimeout(() => cb(Date.now()), 16);
+    g.requestAnimationFrame = raf;
+  }
+  if (!g.cancelAnimationFrame) {
+    const caf = typeof cancelAnimationFrame === "function" ? cancelAnimationFrame : clearTimeout;
+    g.cancelAnimationFrame = caf;
+  }
+  if (!g.performance) g.performance = (typeof performance !== "undefined" ? performance : null) || { now: () => Date.now() };
+  if (typeof g.URLSearchParams !== "function") {
+    g.URLSearchParams = class URLSearchParams {
+      constructor(init = "") {
+        this._m = /* @__PURE__ */ new Map();
+        const s = String(init).replace(/^\?/, "");
+        if (!s) return;
+        for (const part of s.split("&")) {
+          if (!part) continue;
+          const idx = part.indexOf("=");
+          const k = decodeURIComponent(idx < 0 ? part : part.slice(0, idx));
+          const v = idx < 0 ? "" : decodeURIComponent(part.slice(idx + 1));
+          this._m.set(k, v);
+        }
+      }
+      has(k) {
+        return this._m.has(k);
+      }
+      get(k) {
+        return this._m.has(k) ? this._m.get(k) : null;
+      }
+      set(k, v) {
+        this._m.set(k, String(v));
+      }
+    };
+  }
+  if (typeof g.TextDecoder !== "function") {
+    g.TextDecoder = class TextDecoder {
+      decode(input) {
+        const u8 = input instanceof ArrayBuffer ? new Uint8Array(input) : ArrayBuffer.isView(input) ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength) : new Uint8Array(0);
+        let out = "";
+        for (let i = 0; i < u8.length; ) {
+          const b0 = u8[i++];
+          if (b0 < 128) {
+            out += String.fromCharCode(b0);
+          } else if ((b0 & 224) === 192) {
+            out += String.fromCharCode((b0 & 31) << 6 | u8[i++] & 63);
+          } else if ((b0 & 240) === 224) {
+            out += String.fromCharCode((b0 & 15) << 12 | (u8[i++] & 63) << 6 | u8[i++] & 63);
+          } else {
+            const cp = ((b0 & 7) << 18 | (u8[i++] & 63) << 12 | (u8[i++] & 63) << 6 | u8[i++] & 63) - 65536;
+            out += String.fromCharCode(55296 + (cp >> 10), 56320 + (cp & 1023));
+          }
+        }
+        return out;
+      }
+    };
+  }
+  g.localStorage = {
+    getItem: (k) => {
+      try {
+        const v = wx.getStorageSync(k);
+        return v === "" || v === void 0 ? null : String(v);
+      } catch (e) {
+        return null;
+      }
+    },
+    setItem: (k, v) => {
+      try {
+        wx.setStorageSync(k, String(v));
+      } catch (e) {
+      }
+    },
+    removeItem: (k) => {
+      try {
+        wx.removeStorageSync(k);
+      } catch (e) {
+      }
+    }
+  };
+  if (typeof wx.createWebAudioContext === "function") {
+    g.AudioContext = function() {
+      return wx.createWebAudioContext();
+    };
+    g.webkitAudioContext = g.AudioContext;
+  }
+  const wrapTouch = (type, e) => {
+    const ev = {
+      type,
+      touches: e.touches || [],
+      changedTouches: e.changedTouches || [],
+      targetTouches: e.touches || [],
+      preventDefault: () => {
+      },
+      stopPropagation: () => {
+      }
+    };
+    if (g.__wxOnTouch) g.__wxOnTouch(type, ev);
+    mainCanvas.dispatchEvent(ev);
+    dispatchWin(ev);
+  };
+  wx.onTouchStart((e) => wrapTouch("touchstart", e));
+  wx.onTouchMove((e) => wrapTouch("touchmove", e));
+  wx.onTouchEnd((e) => wrapTouch("touchend", e));
+  wx.onTouchCancel((e) => wrapTouch("touchcancel", e));
+  if (typeof wx.onWindowResize === "function") {
+    wx.onWindowResize((res) => {
+      g.innerWidth = res.windowWidth;
+      g.innerHeight = res.windowHeight;
+      dispatchWin({ type: "resize" });
+    });
+  }
+  let blobSeq = 0;
+  g.Blob = class WxBlob {
+    constructor(parts = [], opts = {}) {
+      this.parts = parts;
+      this.type = opts.type || "";
+    }
+    async arrayBuffer() {
+      const chunks = [];
+      let total = 0;
+      for (const p of this.parts) {
+        let u8;
+        if (p instanceof ArrayBuffer) u8 = new Uint8Array(p);
+        else if (ArrayBuffer.isView(p)) u8 = new Uint8Array(p.buffer, p.byteOffset, p.byteLength);
+        else u8 = new Uint8Array(0);
+        chunks.push(u8);
+        total += u8.byteLength;
+      }
+      const out = new Uint8Array(total);
+      let off = 0;
+      for (const c of chunks) {
+        out.set(c, off);
+        off += c.byteLength;
+      }
+      return out.buffer;
+    }
+  };
+  g.URL = g.URL || {};
+  g.URL.createObjectURL = (blob) => {
+    const ext = blob.type.includes("webp") ? "webp" : blob.type.includes("jpeg") ? "jpg" : "png";
+    const path = `${wx.env.USER_DATA_PATH}/pw_tmp_${++blobSeq}.${ext}`;
+    const chunks = [];
+    let total = 0;
+    for (const p of blob.parts || []) {
+      const u8 = p instanceof ArrayBuffer ? new Uint8Array(p) : ArrayBuffer.isView(p) ? new Uint8Array(p.buffer, p.byteOffset, p.byteLength) : new Uint8Array(0);
+      chunks.push(u8);
+      total += u8.byteLength;
+    }
+    const out = new Uint8Array(total);
+    let off = 0;
+    for (const c of chunks) {
+      out.set(c, off);
+      off += c.byteLength;
+    }
+    fs.writeFileSync(path, out.buffer);
+    return path;
+  };
+  g.URL.revokeObjectURL = (path) => {
+    if (typeof path === "string" && path.includes("pw_tmp_")) {
+      try {
+        fs.unlink({ filePath: path });
+      } catch (e) {
+      }
+    }
+  };
+  const resolveAssetUrl = (url) => {
+    const s = String(url);
+    if (s.startsWith("http://") || s.startsWith("https://")) return s;
+    const clean = s.replace(/^\.\//, "").replace(/^\//, "");
+    if (clean.startsWith("assets/")) return `${g.__PW_ASSET_BASE__}/${clean.slice(7)}`;
+    return s;
+  };
+  g.__wxResolveUrl = resolveAssetUrl;
+  const cachePathFor = (url) => {
+    const clean = url.replace(/^https?:\/\//, "").replace(/[^a-zA-Z0-9._-]/g, "_");
+    return `${CACHE_DIR}/${clean.slice(-110)}`;
+  };
+  const MAX_DL = 6;
+  let activeDl = 0;
+  const dlQueue = [];
+  const runNextDl = () => {
+    while (activeDl < MAX_DL && dlQueue.length) {
+      const job = dlQueue.shift();
+      activeDl++;
+      job().finally(() => {
+        activeDl--;
+        runNextDl();
+      });
+    }
+  };
+  g.__wxDownloadWithProgress = async (url, onProgress) => {
+    const path = await downloadCached2(url, onProgress);
+    return readFileAB2(path);
+  };
+  g.__wxLoadImage = async (url) => {
+    const path = await downloadCached2(url);
+    return new Promise((resolve, reject) => {
+      const img = wx.createImage();
+      img.onload = () => resolve(img);
+      img.onerror = (e) => reject(new Error(`Image load failed: ${url} (${(e == null ? void 0 : e.errMsg) || ""})`));
+      img.src = path;
+    });
+  };
+  g.fetch = async (input) => {
+    const raw = typeof input === "string" ? input : input.url;
+    const url = resolveAssetUrl(raw);
+    const isJson = /\.json($|\?)/i.test(url);
+    const isText = /\.(txt|html|css|svg)($|\?)/i.test(url);
+    if (url.includes("/assets/") && !isJson && !isText) {
+      const ab = await g.__wxDownloadWithProgress(url);
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        arrayBuffer: async () => ab,
+        blob: async () => new g.Blob([ab]),
+        text: async () => "",
+        json: async () => JSON.parse("null")
+      };
+    }
+    return new Promise((resolve, reject) => {
+      wx.request({
+        url,
+        method: "GET",
+        responseType: isJson || isText ? "text" : "arraybuffer",
+        success: (res) => {
+          const ok = res.statusCode >= 200 && res.statusCode < 300;
+          resolve({
+            ok,
+            status: res.statusCode,
+            headers: { get: () => null },
+            arrayBuffer: async () => res.data instanceof ArrayBuffer ? res.data : new ArrayBuffer(0),
+            text: async () => typeof res.data === "string" ? res.data : JSON.stringify(res.data),
+            json: async () => typeof res.data === "string" ? JSON.parse(res.data) : res.data,
+            blob: async () => new g.Blob([res.data])
+          });
+        },
+        fail: (err) => reject(new Error((err == null ? void 0 : err.errMsg) || `wx.request failed: ${url}`))
+      });
+    });
+  };
+}
+var patchCanvas;
+var makeStub;
+var downloadCached;
+var localExists;
+var readFileAB;

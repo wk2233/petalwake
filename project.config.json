@@ -2,28 +2,73 @@
   "description": "Petalwake — 微信小游戏",
   "packOptions": {
     "ignore": [
-      { "value": "assets", "type": "folder" },
-      { "value": "src", "type": "folder" },
-      { "value": "vendor", "type": "folder" },
-      { "value": "tools", "type": "folder" },
-      { "value": "screenshots", "type": "folder" },
-      { "value": ".git", "type": "folder" },
-      { "value": "index.html", "type": "file" },
-      { "value": "phone.html", "type": "file" },
-      { "value": "README.md", "type": "file" },
-      { "value": "LICENSE", "type": "file" },
-      { "value": "package.json", "type": "file" },
-      { "value": "package-lock.json", "type": "file" },
-      { "value": ".nojekyll", "type": "file" },
-      { "value": ".gitignore", "type": "file" },
-      { "value": ".gitattributes", "type": "file" }
+      {
+        "value": "assets",
+        "type": "folder"
+      },
+      {
+        "value": "src",
+        "type": "folder"
+      },
+      {
+        "value": "vendor",
+        "type": "folder"
+      },
+      {
+        "value": "tools",
+        "type": "folder"
+      },
+      {
+        "value": "screenshots",
+        "type": "folder"
+      },
+      {
+        "value": ".git",
+        "type": "folder"
+      },
+      {
+        "value": "index.html",
+        "type": "file"
+      },
+      {
+        "value": "phone.html",
+        "type": "file"
+      },
+      {
+        "value": "README.md",
+        "type": "file"
+      },
+      {
+        "value": "LICENSE",
+        "type": "file"
+      },
+      {
+        "value": "package.json",
+        "type": "file"
+      },
+      {
+        "value": "package-lock.json",
+        "type": "file"
+      },
+      {
+        "value": ".nojekyll",
+        "type": "file"
+      },
+      {
+        "value": ".gitignore",
+        "type": "file"
+      },
+      {
+        "value": ".gitattributes",
+        "type": "file"
+      }
     ],
     "include": []
   },
   "setting": {
     "urlCheck": false,
-    "es6": true,
-    "postcss": true,
+    "es6": false,
+    "postcss": false,
     "minified": true,
     "newFeature": true,
     "coverView": true,
@@ -60,8 +105,8 @@
     "disableSWC": true
   },
   "compileType": "game",
-  "libVersion": "3.17.1",
-  "appid": "touristappid",
+  "libVersion": "3.18.2",
+  "appid": "wxe9ed51e44ef90762",
   "projectname": "petalwake",
   "condition": {},
   "editorSetting": {
@@ -69,5 +114,5 @@
     "tabSize": 2
   },
   "simulatorPluginLibVersion": {},
-  "isGameTourist": false
+  "isGameTourist": true
 }
