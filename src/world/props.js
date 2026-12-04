@@ -1,8 +1,8 @@
 // Props: the lighthouse, standing stones, boulders and wind-bent trees. Instanced, lit by the same
 // sun / sky / haze as the land, shadowed through the baked light map (which also carries the
 // shadows they throw on the ground). Each prop is also a stack of discs the broom can bump into.
-import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as THREE from '../../vendor/three-wx/three.module.js';
+import { GLTFLoader } from '../../vendor/three-wx/GLTFLoader.js';
 import { shared } from '../core/ctx.js';
 import { NOISE, NOISE_TEX, ATMOSPHERE, CLOUD_SHADOW, TERRAIN_LOOKUP, WIND, SHADOW } from '../shaders/common.js';
 import { SKY_UNIFORMS } from './sky.js';

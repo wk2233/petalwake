@@ -6,7 +6,7 @@
 // point, -1e9 where nothing does) and are treated like the land: a roof is ground to skim, a wall
 // is a cliff to slide along. flight.auto = { step(dt, time, flight) } lets something else fly the
 // broom for a while (the landing sequence); the model then only keeps the books.
-import * as THREE from 'three';
+import * as THREE from '../../vendor/three-wx/three.module.js';
 import { World } from '../core/ctx.js';
 import { waveHeight } from '../world/water.js';
 

@@ -17,7 +17,7 @@
 // Flowers read the map and drop their petals one by one as the value climbs (meadow.js); the
 // ground loses its flower tint to match (terrain.js); and the emitters lift only the petals a pass
 // is actually taking (windfx.js, through the coarse copy kept here).
-import * as THREE from 'three';
+import * as THREE from '../../vendor/three-wx/three.module.js';
 import { U, World } from '../core/ctx.js';
 import { RIBBON_VERT, VORTEX } from './vortex.js';
 

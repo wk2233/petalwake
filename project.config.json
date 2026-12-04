@@ -1,0 +1,48 @@
+{
+  "description": "Petalwake 微信小游戏",
+  "packOptions": {
+    "ignore": [
+      { "type": "folder", "value": "assets" },
+      { "type": "folder", "value": "tools" },
+      { "type": "folder", "value": "screenshots" },
+      { "type": "folder", "value": "vendor/three" },
+      { "type": "file", "value": "index.html" },
+      { "type": "file", "value": "phone.html" },
+      { "type": "file", "value": "README.md" },
+      { "type": "file", "value": "LICENSE" },
+      { "type": "file", "value": "package.json" },
+      { "type": "file", "value": "package-lock.json" },
+      { "type": "file", "value": ".nojekyll" },
+      { "type": "file", "value": ".gitignore" },
+      { "type": "file", "value": ".gitattributes" }
+    ]
+  },
+  "setting": {
+    "urlCheck": false,
+    "es6": true,
+    "enhance": true,
+    "postcss": false,
+    "minified": true,
+    "newFeature": true,
+    "coverView": true,
+    "autoAudits": false,
+    "showShadowRootInWxmlPanel": false,
+    "uglifyFileName": false,
+    "checkInvalidKey": true,
+    "uploadWithSourceMap": false,
+    "compileHotReload": false,
+    "babelSetting": {
+      "ignore": [],
+      "disablePlugins": [],
+      "outputPath": ""
+    },
+    "useIsolateContext": true,
+    "useCompilerModule": true,
+    "userConfirmedUseCompilerModuleSwitch": false
+  },
+  "compileType": "game",
+  "libVersion": "3.5.0",
+  "appid": "touristappid",
+  "projectname": "petalwake",
+  "condition": {}
+}

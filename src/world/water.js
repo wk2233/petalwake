@@ -1,6 +1,6 @@
 // Ocean: camera-centred radial grid, Gerstner swell, analytic seabed refraction, shore surf,
 // sky + planar reflections, foam and the rider's wake.
-import * as THREE from 'three';
+import * as THREE from '../../vendor/three-wx/three.module.js';
 import { U, World, shared } from '../core/ctx.js';
 import { NOISE, NOISE_TEX, ATMOSPHERE, CLOUD_SHADOW, TERRAIN_LOOKUP, SHADOW } from '../shaders/common.js';
 import { SKY_UNIFORMS, CLOUD_LOOKUP } from './sky.js';

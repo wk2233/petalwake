@@ -1,7 +1,7 @@
 // Volumetric cumulus + cirrus, ray-marched once into a lat-long texture (premultiplied RGB + opacity).
 // The bake is sliced into strips over several frames so loading never stalls, and accumulated over
 // a few jittered passes to hide the march's banding.
-import * as THREE from 'three';
+import * as THREE from '../../vendor/three-wx/three.module.js';
 import { U, shared } from '../core/ctx.js';
 import { ATMOSPHERE } from '../shaders/common.js';
 import { SKY_UNIFORMS } from './sky.js';

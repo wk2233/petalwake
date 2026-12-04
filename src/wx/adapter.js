@@ -1,0 +1,396 @@
+// WeChat Mini Game runtime adapter for Petalwake + Three.js.
+// Safe no-op when running in a standard desktop/mobile browser.
+
+const isWX = typeof wx !== 'undefined' && typeof wx.createCanvas === 'function';
+
+if (isWX) {
+  const g = typeof globalThis !== 'undefined' ? globalThis : window;
+  g.__WX__ = true;
+  g.__PW_ASSET_BASE__ = g.__PW_ASSET_BASE__ || 'https://wk2233.github.io/petalwake/assets';
+
+  const winInfo = typeof wx.getWindowInfo === 'function' ? wx.getWindowInfo() : wx.getSystemInfoSync();
+  const fs = wx.getFileSystemManager();
+  const CACHE_DIR = `${wx.env.USER_DATA_PATH}/pw_cache`;
+  try { fs.mkdirSync(CACHE_DIR, true); } catch { /* exists */ }
+
+  // Single onscreen canvas (first wx.createCanvas() call in WeChat Mini Game)
+  const mainCanvas = wx.createCanvas();
+  g.__wxMainCanvas = mainCanvas;
+
+  function patchCanvas(c, w, h) {
+    if (!c.style) c.style = {};
+    if (w && h) { c.width = w; c.height = h; }
+    if (!c.addEventListener) {
+      c._listeners = {};
+      c.addEventListener = (type, fn) => {
+        (c._listeners[type] || (c._listeners[type] = [])).push(fn);
+      };
+      c.removeEventListener = (type, fn) => {
+        const a = c._listeners[type];
+        if (!a) return;
+        const i = a.indexOf(fn);
+        if (i >= 0) a.splice(i, 1);
+      };
+      c.dispatchEvent = (ev) => {
+        const a = c._listeners[ev.type];
+        if (a) for (const fn of a.slice()) fn(ev);
+      };
+    }
+    if (!c.getBoundingClientRect) {
+      c.getBoundingClientRect = () => ({
+        left: 0, top: 0,
+        width: g.innerWidth || winInfo.windowWidth,
+        height: g.innerHeight || winInfo.windowHeight,
+        right: g.innerWidth || winInfo.windowWidth,
+        bottom: g.innerHeight || winInfo.windowHeight,
+      });
+    }
+    if (!c.focus) c.focus = () => {};
+    return c;
+  }
+
+  const dpr = winInfo.pixelRatio || 1;
+  const W = winInfo.windowWidth || 375;
+  const H = winInfo.windowHeight || 667;
+  patchCanvas(mainCanvas, Math.round(W * dpr), Math.round(H * dpr));
+
+  // Stub DOM element factory so existing HUD/UI modules never throw
+  function makeStub(tag = 'div') {
+    const classes = new Set();
+    const el = {
+      tagName: tag.toUpperCase(),
+      style: {},
+      dataset: {},
+      hidden: false,
+      textContent: '',
+      innerHTML: '',
+      children: [],
+      className: '',
+      classList: {
+        add: (...c) => c.forEach((x) => classes.add(x)),
+        remove: (...c) => c.forEach((x) => classes.delete(x)),
+        toggle: (x, force) => (force === undefined ? (classes.has(x) ? (classes.delete(x), false) : (classes.add(x), true)) : (force ? (classes.add(x), true) : (classes.delete(x), false))),
+        contains: (x) => classes.has(x),
+      },
+      appendChild: (ch) => { el.children.push(ch); return ch; },
+      removeChild: (ch) => { const i = el.children.indexOf(ch); if (i >= 0) el.children.splice(i, 1); },
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      querySelector: () => makeStub('div'),
+      querySelectorAll: () => [],
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 140, height: 140, right: 140, bottom: 140 }),
+      setAttribute: () => {},
+      getAttribute: () => null,
+    };
+    return el;
+  }
+
+  const stubCache = new Map();
+  const getStub = (id) => {
+    if (id === 'view') return mainCanvas;
+    if (!stubCache.has(id)) stubCache.set(id, makeStub('div'));
+    return stubCache.get(id);
+  };
+
+  // Window & global properties
+  const winListeners = {};
+  g.window = g;
+  g.self = g;
+  g.innerWidth = W;
+  g.innerHeight = H;
+  g.devicePixelRatio = dpr;
+  g.ontouchstart = null;
+  g.navigator = g.navigator || {
+    userAgent: 'WeChatMiniGame',
+    platform: winInfo.platform || 'iOS',
+    maxTouchPoints: 5,
+    language: 'zh-CN',
+  };
+  if (!g.navigator.maxTouchPoints) g.navigator.maxTouchPoints = 5;
+
+  g.location = {
+    protocol: 'https:',
+    hostname: 'wk2233.github.io',
+    host: 'wk2233.github.io',
+    pathname: '/petalwake/',
+    search: '?mobile',
+    href: 'https://wk2233.github.io/petalwake/?mobile',
+  };
+
+  g.addEventListener = (type, fn) => {
+    (winListeners[type] || (winListeners[type] = [])).push(fn);
+  };
+  g.removeEventListener = (type, fn) => {
+    const a = winListeners[type];
+    if (!a) return;
+    const i = a.indexOf(fn);
+    if (i >= 0) a.splice(i, 1);
+  };
+  const dispatchWin = (ev) => {
+    const a = winListeners[ev.type];
+    if (a) for (const fn of a.slice()) fn(ev);
+  };
+
+  g.document = {
+    hidden: false,
+    visibilityState: 'visible',
+    pointerLockElement: null,
+    head: makeStub('head'),
+    body: makeStub('body'),
+    documentElement: makeStub('html'),
+    getElementById: getStub,
+    querySelector: (sel) => (sel === '#view' ? mainCanvas : makeStub('div')),
+    querySelectorAll: () => [],
+    createElement: (tag) => {
+      const t = String(tag).toLowerCase();
+      if (t === 'canvas') return patchCanvas(wx.createCanvas(), 256, 256);
+      if (t === 'img' || t === 'image') return wx.createImage();
+      return makeStub(t);
+    },
+    createElementNS: (_ns, tag) => g.document.createElement(tag),
+    addEventListener: g.addEventListener,
+    removeEventListener: g.removeEventListener,
+    exitPointerLock: () => {},
+  };
+
+  g.Image = function () { return wx.createImage(); };
+  g.HTMLCanvasElement = mainCanvas.constructor || function () {};
+  g.HTMLElement = function () {};
+  g.HTMLImageElement = function () {};
+
+  if (!g.requestAnimationFrame) g.requestAnimationFrame = (cb) => mainCanvas.requestAnimationFrame(cb);
+  if (!g.cancelAnimationFrame) g.cancelAnimationFrame = (id) => mainCanvas.cancelAnimationFrame(id);
+  if (!g.performance) g.performance = { now: () => Date.now() };
+
+  // localStorage
+  g.localStorage = {
+    getItem: (k) => {
+      try {
+        const v = wx.getStorageSync(k);
+        return v === '' || v === undefined ? null : String(v);
+      } catch { return null; }
+    },
+    setItem: (k, v) => { try { wx.setStorageSync(k, String(v)); } catch {} },
+    removeItem: (k) => { try { wx.removeStorageSync(k); } catch {} },
+  };
+
+  // Web Audio
+  if (typeof wx.createWebAudioContext === 'function') {
+    g.AudioContext = function () { return wx.createWebAudioContext(); };
+    g.webkitAudioContext = g.AudioContext;
+  }
+
+  // Touch forwarding -> UI layer & window/canvas listeners
+  const wrapTouch = (type, e) => {
+    const ev = {
+      type,
+      touches: e.touches || [],
+      changedTouches: e.changedTouches || [],
+      targetTouches: e.touches || [],
+      preventDefault: () => {},
+      stopPropagation: () => {},
+    };
+    if (g.__wxOnTouch) g.__wxOnTouch(type, ev);
+    mainCanvas.dispatchEvent(ev);
+    dispatchWin(ev);
+  };
+  wx.onTouchStart((e) => wrapTouch('touchstart', e));
+  wx.onTouchMove((e) => wrapTouch('touchmove', e));
+  wx.onTouchEnd((e) => wrapTouch('touchend', e));
+  wx.onTouchCancel((e) => wrapTouch('touchcancel', e));
+
+  if (typeof wx.onWindowResize === 'function') {
+    wx.onWindowResize((res) => {
+      g.innerWidth = res.windowWidth;
+      g.innerHeight = res.windowHeight;
+      dispatchWin({ type: 'resize' });
+    });
+  }
+
+  // Blob + URL.createObjectURL polyfill for GLTFLoader embedded textures
+  let blobSeq = 0;
+  g.Blob = class WxBlob {
+    constructor(parts = [], opts = {}) {
+      this.parts = parts;
+      this.type = opts.type || '';
+    }
+    async arrayBuffer() {
+      const chunks = [];
+      let total = 0;
+      for (const p of this.parts) {
+        let u8;
+        if (p instanceof ArrayBuffer) u8 = new Uint8Array(p);
+        else if (ArrayBuffer.isView(p)) u8 = new Uint8Array(p.buffer, p.byteOffset, p.byteLength);
+        else u8 = new Uint8Array(0);
+        chunks.push(u8);
+        total += u8.byteLength;
+      }
+      const out = new Uint8Array(total);
+      let off = 0;
+      for (const c of chunks) { out.set(c, off); off += c.byteLength; }
+      return out.buffer;
+    }
+  };
+
+  g.URL = g.URL || {};
+  g.URL.createObjectURL = (blob) => {
+    const ext = blob.type.includes('webp') ? 'webp' : blob.type.includes('jpeg') ? 'jpg' : 'png';
+    const path = `${wx.env.USER_DATA_PATH}/pw_tmp_${++blobSeq}.${ext}`;
+    const chunks = [];
+    let total = 0;
+    for (const p of blob.parts || []) {
+      const u8 = p instanceof ArrayBuffer ? new Uint8Array(p) : ArrayBuffer.isView(p) ? new Uint8Array(p.buffer, p.byteOffset, p.byteLength) : new Uint8Array(0);
+      chunks.push(u8);
+      total += u8.byteLength;
+    }
+    const out = new Uint8Array(total);
+    let off = 0;
+    for (const c of chunks) { out.set(c, off); off += c.byteLength; }
+    fs.writeFileSync(path, out.buffer);
+    return path;
+  };
+  g.URL.revokeObjectURL = (path) => {
+    if (typeof path === 'string' && path.includes('pw_tmp_')) {
+      try { fs.unlink({ filePath: path }); } catch {}
+    }
+  };
+
+  // URL resolver: ./assets/... -> remote HTTPS CDN
+  const resolveAssetUrl = (url) => {
+    const s = String(url);
+    if (s.startsWith('http://') || s.startsWith('https://')) return s;
+    const clean = s.replace(/^\.\//, '').replace(/^\//, '');
+    if (clean.startsWith('assets/')) return `${g.__PW_ASSET_BASE__}/${clean.slice(7)}`;
+    return s;
+  };
+  g.__wxResolveUrl = resolveAssetUrl;
+
+  const cachePathFor = (url) => {
+    const clean = url.replace(/^https?:\/\//, '').replace(/[^a-zA-Z0-9._-]/g, '_');
+    return `${CACHE_DIR}/${clean.slice(-110)}`;
+  };
+
+  // Download queue (WeChat Mini Game caps concurrent downloadFile requests at 10)
+  const MAX_DL = 6;
+  let activeDl = 0;
+  const dlQueue = [];
+  const runNextDl = () => {
+    while (activeDl < MAX_DL && dlQueue.length) {
+      const job = dlQueue.shift();
+      activeDl++;
+      job().finally(() => { activeDl--; runNextDl(); });
+    }
+  };
+
+  function downloadCached(rawUrl, onProgress) {
+    const url = resolveAssetUrl(rawUrl);
+    const local = cachePathFor(url);
+    try {
+      fs.accessSync(local);
+      onProgress?.(1, 1, 1);
+      return Promise.resolve(local);
+    } catch { /* not cached yet */ }
+
+    return new Promise((resolve, reject) => {
+      dlQueue.push(() => new Promise((done) => {
+        const task = wx.downloadFile({
+          url,
+          success: (res) => {
+            if (res.statusCode >= 200 && res.statusCode < 300) {
+              try { fs.copyFileSync(res.tempFilePath, local); } catch { /* use tempFilePath */ }
+              onProgress?.(1, 1, 1);
+              resolve(localExists(local) ? local : res.tempFilePath);
+            } else {
+              reject(new Error(`HTTP ${res.statusCode} for ${url}`));
+            }
+            done();
+          },
+          fail: (err) => {
+            reject(new Error(err?.errMsg || `downloadFile failed: ${url}`));
+            done();
+          },
+        });
+        if (onProgress && task && typeof task.onProgressUpdate === 'function') {
+          task.onProgressUpdate((p) => {
+            const frac = p.totalBytesExpectedToWrite > 0
+              ? p.totalBytesWritten / p.totalBytesExpectedToWrite
+              : (p.progress || 0) / 100;
+            onProgress(Math.min(0.99, frac), p.totalBytesWritten || 0, p.totalBytesExpectedToWrite || 0);
+          });
+        }
+      }));
+      runNextDl();
+    });
+  }
+
+  function localExists(p) {
+    try { fs.accessSync(p); return true; } catch { return false; }
+  }
+
+  function readFileAB(filePath) {
+    return new Promise((resolve, reject) => {
+      fs.readFile({
+        filePath,
+        success: (r) => resolve(r.data),
+        fail: (e) => reject(new Error(e?.errMsg || `readFile failed: ${filePath}`)),
+      });
+    });
+  }
+
+  g.__wxDownloadWithProgress = async (url, onProgress) => {
+    const path = await downloadCached(url, onProgress);
+    return readFileAB(path);
+  };
+
+  g.__wxLoadImage = async (url) => {
+    const path = await downloadCached(url);
+    return new Promise((resolve, reject) => {
+      const img = wx.createImage();
+      img.onload = () => resolve(img);
+      img.onerror = (e) => reject(new Error(`Image load failed: ${url} (${e?.errMsg || ''})`));
+      img.src = path;
+    });
+  };
+
+  // fetch() polyfill
+  g.fetch = async (input) => {
+    const raw = typeof input === 'string' ? input : input.url;
+    const url = resolveAssetUrl(raw);
+    const isJson = /\.json($|\?)/i.test(url);
+    const isText = /\.(txt|html|css|svg)($|\?)/i.test(url);
+
+    if (url.includes('/assets/') && !isJson && !isText) {
+      const ab = await g.__wxDownloadWithProgress(url);
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        arrayBuffer: async () => ab,
+        blob: async () => new g.Blob([ab]),
+        text: async () => '',
+        json: async () => JSON.parse('null'),
+      };
+    }
+
+    return new Promise((resolve, reject) => {
+      wx.request({
+        url,
+        method: 'GET',
+        responseType: isJson || isText ? 'text' : 'arraybuffer',
+        success: (res) => {
+          const ok = res.statusCode >= 200 && res.statusCode < 300;
+          resolve({
+            ok,
+            status: res.statusCode,
+            headers: { get: () => null },
+            arrayBuffer: async () => (res.data instanceof ArrayBuffer ? res.data : new ArrayBuffer(0)),
+            text: async () => (typeof res.data === 'string' ? res.data : JSON.stringify(res.data)),
+            json: async () => (typeof res.data === 'string' ? JSON.parse(res.data) : res.data),
+            blob: async () => new g.Blob([res.data]),
+          });
+        },
+        fail: (err) => reject(new Error(err?.errMsg || `wx.request failed: ${url}`)),
+      });
+    });
+  };
+}

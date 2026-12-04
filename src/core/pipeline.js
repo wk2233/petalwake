@@ -1,7 +1,7 @@
 // Frame pipeline:
 //   world (HDR, MSAA, depth) -> camera motion blur -> rider + particles drawn sharp on top
 //   -> bloom pyramid -> god rays -> lens (distortion, fringe, vignette) + grade + tonemap.
-import * as THREE from 'three';
+import * as THREE from '../../vendor/three-wx/three.module.js';
 import { U } from './ctx.js';
 import { TONEMAP } from '../shaders/common.js';
 
@@ -98,6 +98,15 @@ export class Pipeline {
       uSpeed: { value: 0 }, uFade: { value: 1 },
     });
     this.fade = 1;
+    this.uiTex = null;
+    this.uiMat = new THREE.ShaderMaterial({
+      uniforms: { tUi: { value: null } },
+      vertexShader: FSV,
+      fragmentShader: /* glsl */`varying vec2 vUv; uniform sampler2D tUi; void main(){ vec4 c = texture(tUi, vUv); if (c.a < 0.004) discard; gl_FragColor = c; }`,
+      depthTest: false, depthWrite: false, transparent: true,
+      blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
+      blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    });
   }
 
   setSize(w, h, pixelRatio, force = false) {
@@ -257,6 +266,14 @@ export class Pipeline {
     f.uSpeed.value = p.speed;
     f.uFade.value = this.fade;
     this._blit(this.finalMat, null);
+
+    if (this.uiTex) {
+      this.uiMat.uniforms.tUi.value = this.uiTex;
+      const prevClear = r.autoClear;
+      r.autoClear = false;
+      this._blit(this.uiMat, null);
+      r.autoClear = prevClear;
+    }
 
     this.prevViewProj.copy(this.viewProj);
     this.hasPrev = true;

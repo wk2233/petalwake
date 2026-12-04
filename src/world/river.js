@@ -1,6 +1,6 @@
 // The river: a ribbon that follows the valley carved into the terrain, then leaps off the fjord
 // cliff as a waterfall. Water levels are read off the heightfield, so it always sits in its bed.
-import * as THREE from 'three';
+import * as THREE from '../../vendor/three-wx/three.module.js';
 import { U, shared } from '../core/ctx.js';
 import { NOISE, NOISE_TEX, ATMOSPHERE, CLOUD_SHADOW, TERRAIN_LOOKUP, SHADOW } from '../shaders/common.js';
 import { SKY_UNIFORMS, CLOUD_LOOKUP } from './sky.js';

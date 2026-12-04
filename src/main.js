@@ -1,5 +1,5 @@
 // Petalwake — boot, frame loop, game state, debug hooks.
-import * as THREE from 'three';
+import * as THREE from '../vendor/three-wx/three.module.js';
 import { U, World, applyEnv } from './core/ctx.js';
 import { Pipeline } from './core/pipeline.js';
 import { Terrain, makeNoiseTexture } from './world/terrain.js';
@@ -22,13 +22,14 @@ import { Town } from './world/town.js';
 import { Places } from './world/places.js';
 import { Sound } from './audio/audio.js';
 import { Gameplay } from './game/index.js';
+import { WxUI } from './wx/ui.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('view');
 const params = new URLSearchParams(location.search);
 
 // Mobile / tunnel: retry flaky fetches (large assets often drop once on slow links).
-{
+if (!window.__WX__) {
   const _fetch = window.fetch.bind(window);
   window.fetch = async (input, init) => {
     let last;
@@ -46,7 +47,8 @@ const params = new URLSearchParams(location.search);
   };
 }
 
-const mobile = isTouchDevice() || params.has('mobile');
+const mobile = isTouchDevice() || params.has('mobile') || !!window.__WX__;
+const useWxUI = Boolean(window.__WX__ || params.has('wxui'));
 const renderer = new THREE.WebGLRenderer({
   canvas, antialias: false, alpha: false, depth: false, stencil: false,
   powerPreference: 'high-performance', reversedDepthBuffer: !mobile,
@@ -82,6 +84,19 @@ const game = {
   protectScale: false,
 };
 window.PW = game;
+const wxui = useWxUI ? new WxUI(game, {
+  onStart: () => start(),
+  onQuality: (q) => applyQuality(q, { toastMsg: true }),
+}) : null;
+if (wxui) {
+  pipeline.uiTex = wxui.tex;
+  if (!window.__WX__) {
+    for (const id of ['title', 'hud', 'touch', 'settingsBtn', 'settingsPanel']) {
+      const el = $(id);
+      if (el) el.style.display = 'none';
+    }
+  }
+}
 
 // User-selectable graphics. URL ?dpr= still caps pixel ratio on top.
 const QUALITY_PRESETS = {
@@ -230,6 +245,7 @@ function resize() {
   renderer.setPixelRatio(dpr);
   renderer.setSize(w, h, false);
   pipeline.setSize(w, h, dpr);
+  if (wxui) wxui.resize(w, h, dpr);
   camera.aspect = w / h;
   applyFov();
   // keep fixed overlays aligned when the visual viewport shifts
@@ -256,6 +272,14 @@ function setLoad(frac, msg) {
   el.style.animation = 'none';
   el.style.width = `${Math.round(loadFrac * 100)}%`;
   if (msg) $('loadStatus').textContent = msg;
+  if (wxui) {
+    wxui.setLoad(loadFrac, msg);
+    wxui.draw(0);
+    if (game.state === 'title' && !game.ready) {
+      pipeline.uiMat.uniforms.tUi.value = wxui.tex;
+      pipeline._blit(pipeline.uiMat, null);
+    }
+  }
 }
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
@@ -611,6 +635,7 @@ function render(dt) {
   game.town.update(dt, U.uTime.value, camera);
   game.water.update(camera);
   renderer.info.reset();
+  if (wxui) wxui.draw(dt);
   pipeline.render(world, camera, dt);
   game.stats = { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, nodes: game.terrain.mainView.count, ...game.meadow.stats, flakes: game.fx.flakes.count, sprites: game.fx.sprites.count };
 }
@@ -620,6 +645,7 @@ game.renderOnce = (dt = 1 / 60) => render(dt);
 // ---------------------------------------------------------------------------------- hud
 let toastTimer = 0;
 function toast(msg) {
+  if (wxui) wxui.toast(msg);
   const el = $('toast');
   el.textContent = msg;
   el.classList.add('show');

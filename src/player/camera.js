@@ -2,7 +2,7 @@
 // widens with speed and never dips under the ground - or into a building (flight.solid).
 // When she lands it hands over to a slow orbit that shows off the view, and takes over again as
 // she leaves (orbit / release).
-import * as THREE from 'three';
+import * as THREE from '../../vendor/three-wx/three.module.js';
 import { SPEEDS } from './flight.js';
 
 const damp = (cur, target, rate, dt) => cur + (target - cur) * (1 - Math.exp(-rate * dt));

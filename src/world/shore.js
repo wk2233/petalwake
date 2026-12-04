@@ -19,7 +19,7 @@
 // Towns (assets/terrain/meta.json `towns`) are kept clear: see TOWN_MAX_R below.
 // Draw calls: dressing, tide lines, crabs near, crabs far. The kit of meshes is modelled by
 // tools/shore/build_shore.py (Blender) into assets/shore/.
-import * as THREE from 'three';
+import * as THREE from '../../vendor/three-wx/three.module.js';
 import { U, World, shared } from '../core/ctx.js';
 import { NOISE, NOISE_TEX, ATMOSPHERE, CLOUD_SHADOW, TERRAIN_LOOKUP, SHADOW } from '../shaders/common.js';
 import { SKY_UNIFORMS } from './sky.js';

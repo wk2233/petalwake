@@ -3,7 +3,7 @@
 // shows is one continuous field: every flower has a rank, fewer survive the further out they are,
 // and the survivors grow to hold the same cover - so there is no distance at which the colour
 // drops out or jumps. Everything leans with the wind's gust fronts and with the wake vortices.
-import * as THREE from 'three';
+import * as THREE from '../../vendor/three-wx/three.module.js';
 import { U, World, shared } from '../core/ctx.js';
 import { NOISE, NOISE_TEX, ATMOSPHERE, CLOUD_SHADOW, TERRAIN_LOOKUP, MEADOW, WIND, SHADOW, STRIP, TOWN_SHADOW_V, TOWN_MASK_V } from '../shaders/common.js';
 import { SKY_UNIFORMS } from './sky.js';

@@ -4,8 +4,8 @@
 // Two poses beyond plain riding, both driven from outside (game/landing.js, game/tricks.js):
 //   seat - the seated model lifted, squashed or rolled about the broom (hops, the kickflip);
 //   off  - dismounted: a second model of her standing (rider_stand.glb, optional) takes its place.
-import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as THREE from '../../vendor/three-wx/three.module.js';
+import { GLTFLoader } from '../../vendor/three-wx/GLTFLoader.js';
 import { U } from '../core/ctx.js';
 import { fetchGunzipProgress } from '../world/terrain.js';
 

@@ -18,7 +18,7 @@
 //   sample()  - air velocity at a point, for petals, spray and dust (CPU);
 //   ribbon    - a strip of geometry the wake field draws to get the wind over the ground, which
 //               is what bends the grass and flowers and ruffles the water (GPU).
-import * as THREE from 'three';
+import * as THREE from '../../vendor/three-wx/three.module.js';
 
 const N = 256;                       // stations kept along the trail
 const LIFE = 6.5;                    // seconds before a station has spun itself out

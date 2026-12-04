@@ -5,7 +5,7 @@
 //   town.pads      [{ id, name, town, pos, radius, yaw, approach }]
 //   town.heightAt  top of whatever is built at (x, z), -1e9 where nothing is
 //   town.group     the meshes (added to the world scene by game/index.js)
-import * as THREE from 'three';
+import * as THREE from '../../vendor/three-wx/three.module.js';
 import { shared } from '../core/ctx.js';
 import { NOISE, ATMOSPHERE, CLOUD_SHADOW, SHADOW } from '../shaders/common.js';
 import { SKY_UNIFORMS } from '../world/sky.js';

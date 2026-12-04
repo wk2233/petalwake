@@ -22,7 +22,7 @@
 //
 // The standing rider is a model of its own (rider.standing, from rider_stand.glb). Until there is
 // one she stays on the broom and sets it down on its bristles, nose in the air.
-import * as THREE from 'three';
+import * as THREE from '../../vendor/three-wx/three.module.js';
 import { planApproach, APPROACH } from './approach.js';
 import { SPEEDS } from '../player/flight.js';
 import { puff, dustRing, twinkle, PALE } from './sparks.js';

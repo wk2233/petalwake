@@ -4,7 +4,7 @@
 // brightens and pulses, with ripples running in to the middle. The pad the parcel is for is gold,
 // stands much taller, wears a marker above it, and can be seen from across the island - through
 // the haze, which dims and warms it the way it does everything else.
-import * as THREE from 'three';
+import * as THREE from '../../vendor/three-wx/three.module.js';
 import { shared } from '../core/ctx.js';
 
 export const BEACON = {

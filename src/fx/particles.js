@@ -2,7 +2,7 @@
 //   Flakes  - tumbling petals, leaves and pebbles (oriented quads / rock impostors)
 //   Sprites - spray, mist, dust, sand and wind streaks (soft camera-facing, velocity-stretched)
 //   Ribbon  - the trails the bristles draw in the air
-import * as THREE from 'three';
+import * as THREE from '../../vendor/three-wx/three.module.js';
 import { U, shared } from '../core/ctx.js';
 import { NOISE, ATMOSPHERE } from '../shaders/common.js';
 import { SKY_UNIFORMS } from '../world/sky.js';

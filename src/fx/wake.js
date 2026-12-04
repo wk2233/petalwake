@@ -8,7 +8,7 @@
 //              ground under that cross-section of the wake (two cores and their images).
 //   2. state - vegetation follows that wind with a little lag and springs back; foam is laid,
 //              drifts, frays and fades.
-import * as THREE from 'three';
+import * as THREE from '../../vendor/three-wx/three.module.js';
 import { U } from '../core/ctx.js';
 import { RIBBON_VERT, RIBBON_WIND } from './vortex.js';
 

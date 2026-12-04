@@ -1,5 +1,5 @@
 // Shared state: one set of uniform objects referenced by every material, plus world constants.
-import * as THREE from 'three';
+import * as THREE from '../../vendor/three-wx/three.module.js';
 
 export const U = {
   uTime: { value: 0 },

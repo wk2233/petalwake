@@ -2,7 +2,7 @@
 // - petals off flowers, clippings off grass, spray off water, dust and stones off rock - into the
 // simulated wake vortices (see vortex.js), which wind them up and carry them along. Plus ambient
 // petals on the breeze and speed streaks in the air.
-import * as THREE from 'three';
+import * as THREE from '../../vendor/three-wx/three.module.js';
 import { U, World } from '../core/ctx.js';
 import { Flakes, Sprites, Ribbon, KIND, SPR } from './particles.js';
 import { VORTEX } from './vortex.js';

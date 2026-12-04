@@ -23,8 +23,8 @@
 //   thin:true (draw both faces), foliage (0..1 leaf translucency), lod0 (flora: metres before thinning).
 //
 // Nothing is fetched but the two small JSON files until the rider comes within LOAD_DIST of a place.
-import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as THREE from '../../vendor/three-wx/three.module.js';
+import { GLTFLoader } from '../../vendor/three-wx/GLTFLoader.js';
 import { U, shared } from '../core/ctx.js';
 import { NOISE, NOISE_TEX, ATMOSPHERE, CLOUD_SHADOW, TERRAIN_LOOKUP, WIND, SHADOW } from '../shaders/common.js';
 import { SKY_UNIFORMS } from './sky.js';

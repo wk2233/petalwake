@@ -1,8 +1,9 @@
 // Terrain: baked heightfield + CDLOD quadtree mesh + the material that paints meadow, cliff, beach.
-import * as THREE from 'three';
+import * as THREE from '../../vendor/three-wx/three.module.js';
 import { U, World, shared } from '../core/ctx.js';
 import { NOISE, NOISE_TEX, ATMOSPHERE, CLOUD_SHADOW, TERRAIN_LOOKUP, MEADOW, SHADOW, STRIP, TOWN_SHADOW, TOWN_MASK } from '../shaders/common.js';
 import { SKY_UNIFORMS } from './sky.js';
+import { gunzip } from '../wx/gunzip.js';
 
 // CDLOD. For seams to stay closed, level L may only begin morphing beyond the farthest point any
 // level L-1 node can reach: RANGE + LEAF * 2 * sqrt(2) <= 2 * MORPH0 * RANGE. With these numbers
@@ -16,6 +17,9 @@ const MAX_NODES = 2600;
 // createImageBitmap decodes off the main thread; fall back to HTMLImageElement on Safari/WeChat WebViews
 // where createImageBitmap options may throw or be unsupported.
 export async function loadImage(url) {
+  if (typeof window !== 'undefined' && window.__wxLoadImage) {
+    return window.__wxLoadImage(url);
+  }
   const res = await fetch(url);
   if (!res.ok) throw new Error(`${url}: ${res.status}`);
   const blob = await res.blob();
@@ -45,14 +49,17 @@ export async function loadImage(url) {
  * and falls back to `fallbackUrl` on browsers without DecompressionStream or if the `.gz` file is missing.
  */
 export async function fetchGunzipProgress(gzUrl, fallbackUrl, onProgress) {
-  if (typeof DecompressionStream === 'function' && gzUrl) {
+  if (gzUrl) {
     try {
       const buf = await fetchArrayBufferProgress(gzUrl, onProgress);
       const u8 = new Uint8Array(buf);
       if (u8.length >= 2 && u8[0] === 0x1f && u8[1] === 0x8b) {
-        const ds = new DecompressionStream('gzip');
-        const out = await new Response(new Blob([buf]).stream().pipeThrough(ds)).arrayBuffer();
-        return out;
+        if (typeof DecompressionStream === 'function') {
+          const ds = new DecompressionStream('gzip');
+          return await new Response(new Blob([buf]).stream().pipeThrough(ds)).arrayBuffer();
+        }
+        const raw = gunzip(u8);
+        return raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
       }
       return buf;
     } catch (e) {
@@ -65,6 +72,9 @@ export async function fetchGunzipProgress(gzUrl, fallbackUrl, onProgress) {
 
 /** Read a fetch body as ArrayBuffer while reporting 0..1 progress (height.u16 is ~32MB). */
 export async function fetchArrayBufferProgress(url, onProgress) {
+  if (typeof window !== 'undefined' && window.__wxDownloadWithProgress) {
+    return window.__wxDownloadWithProgress(url, onProgress);
+  }
   const res = await fetch(url);
   if (!res.ok) throw new Error(`${url}: ${res.status}`);
   const total = Number(res.headers.get('content-length')) || 0;
@@ -203,7 +213,7 @@ export class Terrain {
 
     // On mobile, fetch compact 2048x2048 delta+byte-plane split gzipped heightmap (~3.3 MB vs 32 MB!)
     const loadHeight = async () => {
-      if (mobile && typeof DecompressionStream === 'function') {
+      if (mobile) {
         try {
           const buf = await fetchGunzipProgress(`${base}/terrain/height_m.u16d.gz`, null, (p) => { part.height = p; report(); });
           const u8 = new Uint8Array(buf);

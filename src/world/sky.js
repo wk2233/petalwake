@@ -1,5 +1,5 @@
 // Sky: analytic clear-sky gradient + sun, with a cloud layer baked into a lat-long texture.
-import * as THREE from 'three';
+import * as THREE from '../../vendor/three-wx/three.module.js';
 import { U, shared } from '../core/ctx.js';
 import { NOISE, ATMOSPHERE } from '../shaders/common.js';
 
