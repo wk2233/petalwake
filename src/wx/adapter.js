@@ -4,9 +4,24 @@
 const isWX = typeof wx !== 'undefined' && typeof wx.createCanvas === 'function';
 
 if (isWX) {
-  const g = typeof globalThis !== 'undefined' ? globalThis : window;
+  const g = typeof GameGlobal !== 'undefined' ? GameGlobal : (typeof globalThis !== 'undefined' ? globalThis : window);
   g.__WX__ = true;
   g.__PW_ASSET_BASE__ = g.__PW_ASSET_BASE__ || 'https://wk2233.github.io/petalwake/assets';
+
+  if (typeof wx.onError === 'function') {
+    wx.onError((err) => {
+      const msg = err?.message || String(err);
+      console.error('[PW wx.onError]', msg);
+      if (g.__PW_SHOW_ERR__) g.__PW_SHOW_ERR__(msg);
+    });
+  }
+  if (typeof wx.onUnhandledRejection === 'function') {
+    wx.onUnhandledRejection((res) => {
+      const msg = res?.reason?.message || String(res?.reason || res);
+      console.error('[PW unhandledRejection]', msg);
+      if (g.__PW_SHOW_ERR__) g.__PW_SHOW_ERR__(msg);
+    });
+  }
 
   const winInfo = typeof wx.getWindowInfo === 'function' ? wx.getWindowInfo() : wx.getSystemInfoSync();
   const fs = wx.getFileSystemManager();

@@ -283,6 +283,23 @@ function setLoad(frac, msg) {
 }
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
+function showFatal(msg) {
+  console.error('[PW fatal]', msg);
+  if (wxui) {
+    wxui.setError(msg);
+    wxui.draw(0);
+    pipeline.uiMat.uniforms.tUi.value = wxui.tex;
+    pipeline._blit(pipeline.uiMat, null);
+  }
+  if (window.__WX__ && typeof wx !== 'undefined' && typeof wx.showModal === 'function') {
+    wx.showModal({ title: 'Petalwake 启动报错', content: String(msg).slice(0, 300), showCancel: false });
+  }
+}
+window.__PW_SHOW_ERR__ = showFatal;
+
+// Ensure initial viewport and loading UI render before async asset fetches begin
+resize();
+
 // ---------------------------------------------------------------------------------- boot
 async function boot() {
   $('title').classList.add('loading');
@@ -791,9 +808,9 @@ game.shot = async (name = 'shot', w = 1920, h = 1080, steps = 2, dt = 1 / 60) =>
 };
 
 boot().catch((e) => {
-  console.error(e);
   const msg = e?.message || String(e);
   $('loadStatus').textContent = `加载失败: ${msg}`;
   const err = $('bootErr');
   if (err) { err.style.display = 'block'; err.textContent = `加载失败: ${msg}`; }
+  showFatal(msg);
 });
