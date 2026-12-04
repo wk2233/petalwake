@@ -5,7 +5,8 @@
   "license": "MIT",
   "description": "A broom-flying game: flower meadows, sea cliffs and a simulated wake. three.js, no build step.",
   "scripts": {
-    "start": "python3 tools/serve.py 6280"
+    "start": "python3 tools/serve.py 6280",
+    "build:wx": "npx esbuild src/wx/adapter.js --bundle --format=cjs --target=es2018 --minify --outfile=js/adapter.js && npx esbuild src/main.js --bundle --format=cjs --target=es2018 --minify --outfile=js/petalwake.js"
   },
   "dependencies": {
     "three": "0.187.0"

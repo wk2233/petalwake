@@ -158,9 +158,59 @@ if (isWX) {
   g.HTMLElement = function () {};
   g.HTMLImageElement = function () {};
 
-  if (!g.requestAnimationFrame) g.requestAnimationFrame = (cb) => mainCanvas.requestAnimationFrame(cb);
-  if (!g.cancelAnimationFrame) g.cancelAnimationFrame = (id) => mainCanvas.cancelAnimationFrame(id);
-  if (!g.performance) g.performance = { now: () => Date.now() };
+  if (!g.requestAnimationFrame) {
+    const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (cb) => setTimeout(() => cb(Date.now()), 16);
+    g.requestAnimationFrame = raf;
+  }
+  if (!g.cancelAnimationFrame) {
+    const caf = typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame : clearTimeout;
+    g.cancelAnimationFrame = caf;
+  }
+  if (!g.performance) g.performance = (typeof performance !== 'undefined' ? performance : null) || { now: () => Date.now() };
+
+  // URLSearchParams polyfill (not built into WeChat Mini Game runtime)
+  if (typeof g.URLSearchParams !== 'function') {
+    g.URLSearchParams = class URLSearchParams {
+      constructor(init = '') {
+        this._m = new Map();
+        const s = String(init).replace(/^\?/, '');
+        if (!s) return;
+        for (const part of s.split('&')) {
+          if (!part) continue;
+          const idx = part.indexOf('=');
+          const k = decodeURIComponent(idx < 0 ? part : part.slice(0, idx));
+          const v = idx < 0 ? '' : decodeURIComponent(part.slice(idx + 1));
+          this._m.set(k, v);
+        }
+      }
+      has(k) { return this._m.has(k); }
+      get(k) { return this._m.has(k) ? this._m.get(k) : null; }
+      set(k, v) { this._m.set(k, String(v)); }
+    };
+  }
+
+  // TextDecoder polyfill (used by GLTFLoader for .glb JSON header)
+  if (typeof g.TextDecoder !== 'function') {
+    g.TextDecoder = class TextDecoder {
+      decode(input) {
+        const u8 = input instanceof ArrayBuffer ? new Uint8Array(input)
+          : ArrayBuffer.isView(input) ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
+          : new Uint8Array(0);
+        let out = '';
+        for (let i = 0; i < u8.length;) {
+          const b0 = u8[i++];
+          if (b0 < 0x80) { out += String.fromCharCode(b0); }
+          else if ((b0 & 0xe0) === 0xc0) { out += String.fromCharCode(((b0 & 0x1f) << 6) | (u8[i++] & 0x3f)); }
+          else if ((b0 & 0xf0) === 0xe0) { out += String.fromCharCode(((b0 & 0x0f) << 12) | ((u8[i++] & 0x3f) << 6) | (u8[i++] & 0x3f)); }
+          else {
+            const cp = (((b0 & 0x07) << 18) | ((u8[i++] & 0x3f) << 12) | ((u8[i++] & 0x3f) << 6) | (u8[i++] & 0x3f)) - 0x10000;
+            out += String.fromCharCode(0xd800 + (cp >> 10), 0xdc00 + (cp & 0x3ff));
+          }
+        }
+        return out;
+      }
+    };
+  }
 
   // localStorage
   g.localStorage = {

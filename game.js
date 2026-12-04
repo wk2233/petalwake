@@ -1,3 +1,5 @@
-// WeChat Mini Game entry point for Petalwake.
-import './src/wx/adapter.js';
-import './src/main.js';
+/**
+ * Petalwake — 微信小游戏入口
+ */
+require('./js/adapter');
+require('./js/petalwake');
