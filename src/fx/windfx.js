@@ -30,7 +30,12 @@ export function petalColor(s, r) {
 const FX_RATE = { low: 0.32, medium: 0.55, original: 0.78, high: 1 };
 // Soft active-particle caps keep CPU particle loops fast on mobile / no-JIT engines while
 // preserving dense petal wakes on original/high.
-const FX_LIMITS = {
+const FX_LIMITS = (typeof window !== 'undefined' && window.__WX__) ? {
+  low: { flakes: 700, sprites: 350 },
+  medium: { flakes: 1000, sprites: 500 },
+  original: { flakes: 1400, sprites: 700 },
+  high: { flakes: 2400, sprites: 1200 },
+} : {
   low: { flakes: 1400, sprites: 800 },
   medium: { flakes: 2400, sprites: 1400 },
   original: { flakes: 3600, sprites: 2000 },

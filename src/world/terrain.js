@@ -101,7 +101,18 @@ export async function fetchArrayBufferProgress(url, onProgress) {
 }
 
 export function dataTex(img, { srgb = false, mips = true, aniso = 8, wrap = THREE.ClampToEdgeWrapping } = {}) {
-  const t = new THREE.Texture(img);
+  let t;
+  if (typeof window !== 'undefined' && window.__WX__) {
+    const w = img.width || 1, h = img.height || 1;
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(img, 0, 0, w, h);
+    const px = new Uint8Array(g.getImageData(0, 0, w, h).data.buffer);
+    t = new THREE.DataTexture(px, w, h, THREE.RGBAFormat, THREE.UnsignedByteType);
+  } else {
+    t = new THREE.Texture(img);
+  }
   t.flipY = false;
   t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   t.generateMipmaps = mips;

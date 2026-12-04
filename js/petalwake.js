@@ -34644,7 +34644,19 @@ async function fetchArrayBufferProgress(url, onProgress) {
   return out.buffer;
 }
 function dataTex(img, { srgb = false, mips = true, aniso = 8, wrap: wrap2 = ClampToEdgeWrapping } = {}) {
-  const t = new Texture(img);
+  let t;
+  if (typeof window !== "undefined" && window.__WX__) {
+    const w = img.width || 1, h = img.height || 1;
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    const g = c.getContext("2d", { willReadFrequently: true });
+    g.drawImage(img, 0, 0, w, h);
+    const px = new Uint8Array(g.getImageData(0, 0, w, h).data.buffer);
+    t = new DataTexture(px, w, h, RGBAFormat, UnsignedByteType);
+  } else {
+    t = new Texture(img);
+  }
   t.flipY = false;
   t.colorSpace = srgb ? SRGBColorSpace : NoColorSpace;
   t.generateMipmaps = mips;
@@ -35773,6 +35785,7 @@ var QUALITY = {
   high: { grass: 1, flowers: 1, range: 1 },
   // phone “original look”: dense near field, pull far shells in to save fill-rate
   original: { grass: 0.78, flowers: 0.82, range: 0.78 },
+  wx: { grass: 0.48, flowers: 0.58, range: 0.68 },
   medium: { grass: 0.6, flowers: 0.7, range: 0.9 },
   low: { grass: 0.33, flowers: 0.45, range: 0.85 },
   mobile: { grass: 0.22, flowers: 0.28, range: 0.75 }
@@ -41901,7 +41914,12 @@ function petalColor(s, r) {
   return r < 0.66 ? PAL.red : r < 0.84 ? PAL.orange : r < 0.93 ? PAL.pinkA : PAL.white;
 }
 var FX_RATE = { low: 0.32, medium: 0.55, original: 0.78, high: 1 };
-var FX_LIMITS = {
+var FX_LIMITS = typeof window !== "undefined" && window.__WX__ ? {
+  low: { flakes: 700, sprites: 350 },
+  medium: { flakes: 1e3, sprites: 500 },
+  original: { flakes: 1400, sprites: 700 },
+  high: { flakes: 2400, sprites: 1200 }
+} : {
   low: { flakes: 1400, sprites: 800 },
   medium: { flakes: 2400, sprites: 1400 },
   original: { flakes: 3600, sprites: 2e3 },
@@ -47603,14 +47621,14 @@ var QUALITY_PRESETS = {
   // “原版观感”: keep sharpness + meadow/wake; drop reflection / heavy lens (biggest mobile killers)
   original: {
     label: "\u539F\u7248\u89C2\u611F",
-    maxDpr: 2,
+    maxDpr: window.__WX__ ? 1.5 : 2,
     scale: 1,
-    scales: [1, 0.92],
+    scales: [1, 0.9],
     scaleIndex: 0,
     samples: 0,
     lite: true,
     // quarter-res 3-level bloom + direct overlay pass (no compRT)
-    meadow: "original",
+    meadow: window.__WX__ ? "wx" : "original",
     reflection: false,
     // planar reflection ≈ second terrain pass
     shadows: false,

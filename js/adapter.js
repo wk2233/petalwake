@@ -78,6 +78,61 @@ if (isWX) {
       getAttribute: () => null
     };
     return el;
+  }, patchImage2 = function(img) {
+    if (!img._pwPatched) {
+      img._pwPatched = true;
+      img.complete = false;
+      const listeners = {};
+      img.addEventListener = (type, fn) => {
+        (listeners[type] || (listeners[type] = [])).push(fn);
+      };
+      img.removeEventListener = (type, fn) => {
+        const a = listeners[type];
+        if (!a) return;
+        const i = a.indexOf(fn);
+        if (i >= 0) a.splice(i, 1);
+      };
+      const fire = (type, ev) => {
+        const a = listeners[type];
+        if (a) for (const fn of a.slice()) fn(ev);
+      };
+      let userOnload = null;
+      let userOnerror = null;
+      const onDone = (ev) => {
+        img.complete = true;
+        if (userOnload) userOnload.call(img, ev);
+        fire("load", ev || { type: "load", target: img });
+      };
+      const onFail = (ev) => {
+        if (userOnerror) userOnerror.call(img, ev);
+        fire("error", ev || { type: "error", target: img });
+      };
+      img.onload = onDone;
+      img.onerror = onFail;
+      const descLoad = Object.getOwnPropertyDescriptor(img, "onload") || Object.getOwnPropertyDescriptor(Object.getPrototypeOf(img), "onload");
+      const descErr = Object.getOwnPropertyDescriptor(img, "onerror") || Object.getOwnPropertyDescriptor(Object.getPrototypeOf(img), "onerror");
+      if ((descLoad == null ? void 0 : descLoad.configurable) !== false) {
+        Object.defineProperty(img, "onload", {
+          configurable: true,
+          get: () => userOnload,
+          set: (fn) => {
+            userOnload = fn;
+            if (descLoad == null ? void 0 : descLoad.set) descLoad.set.call(img, onDone);
+          }
+        });
+      }
+      if ((descErr == null ? void 0 : descErr.configurable) !== false) {
+        Object.defineProperty(img, "onerror", {
+          configurable: true,
+          get: () => userOnerror,
+          set: (fn) => {
+            userOnerror = fn;
+            if (descErr == null ? void 0 : descErr.set) descErr.set.call(img, onFail);
+          }
+        });
+      }
+    }
+    return img;
   }, downloadCached2 = function(rawUrl, onProgress) {
     const url = resolveAssetUrl(rawUrl);
     const local = cachePathFor(url);
@@ -134,7 +189,7 @@ if (isWX) {
       });
     });
   };
-  patchCanvas = patchCanvas2, makeStub = makeStub2, downloadCached = downloadCached2, localExists = localExists2, readFileAB = readFileAB2;
+  patchCanvas = patchCanvas2, makeStub = makeStub2, patchImage = patchImage2, downloadCached = downloadCached2, localExists = localExists2, readFileAB = readFileAB2;
   const g = typeof GameGlobal !== "undefined" ? GameGlobal : typeof globalThis !== "undefined" ? globalThis : window;
   g.__WX__ = true;
   g.__PW_ASSET_BASE__ = g.__PW_ASSET_BASE__ || "https://wk2233.github.io/petalwake/assets";
@@ -245,10 +300,11 @@ if (isWX) {
   };
   setGlobal("addEventListener", addWinListener);
   setGlobal("removeEventListener", removeWinListener);
+  const createWxImage = () => patchImage2(wx.createImage());
   const createEl = (tag) => {
     const t = String(tag).toLowerCase();
     if (t === "canvas") return patchCanvas2(wx.createCanvas(), 256, 256);
-    if (t === "img" || t === "image") return wx.createImage();
+    if (t === "img" || t === "image") return createWxImage();
     return makeStub2(t);
   };
   const doc = {
@@ -272,7 +328,7 @@ if (isWX) {
   setGlobal("__PW_WIN__", g);
   setGlobal("document", doc);
   const WxImage = function() {
-    return wx.createImage();
+    return createWxImage();
   };
   setGlobal("__PW_IMG__", WxImage);
   setGlobal("Image", WxImage);
@@ -502,7 +558,7 @@ if (isWX) {
   setGlobal("__wxLoadImage", async (url) => {
     const path = await downloadCached2(url);
     return new Promise((resolve, reject) => {
-      const img = wx.createImage();
+      const img = createWxImage();
       img.onload = () => resolve(img);
       img.onerror = (e) => reject(new Error(`Image load failed: ${url} (${(e == null ? void 0 : e.errMsg) || ""})`));
       img.src = path;
@@ -551,6 +607,7 @@ if (isWX) {
 }
 var patchCanvas;
 var makeStub;
+var patchImage;
 var downloadCached;
 var localExists;
 var readFileAB;

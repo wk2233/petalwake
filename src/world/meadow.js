@@ -18,6 +18,7 @@ export const QUALITY = {
   high: { grass: 1.0, flowers: 1.0, range: 1 },
   // phone “original look”: dense near field, pull far shells in to save fill-rate
   original: { grass: 0.78, flowers: 0.82, range: 0.78 },
+  wx: { grass: 0.48, flowers: 0.58, range: 0.68 },
   medium: { grass: 0.6, flowers: 0.7, range: 0.9 },
   low: { grass: 0.33, flowers: 0.45, range: 0.85 },
   mobile: { grass: 0.22, flowers: 0.28, range: 0.75 },

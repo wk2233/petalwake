@@ -133,13 +133,13 @@ const QUALITY_PRESETS = {
   // “原版观感”: keep sharpness + meadow/wake; drop reflection / heavy lens (biggest mobile killers)
   original: {
     label: '原版观感',
-    maxDpr: 2,
+    maxDpr: window.__WX__ ? 1.5 : 2,
     scale: 1,
-    scales: [1, 0.92],
+    scales: [1, 0.9],
     scaleIndex: 0,
     samples: 0,
     lite: true,          // quarter-res 3-level bloom + direct overlay pass (no compRT)
-    meadow: 'original',
+    meadow: window.__WX__ ? 'wx' : 'original',
     reflection: false,   // planar reflection ≈ second terrain pass
     shadows: false,
     protectScale: true,  // resist auto downscale so it stays sharp

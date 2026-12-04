@@ -184,10 +184,65 @@ if (isWX) {
 
   // Always create a fresh, writable document object on GameGlobal.__PW_DOC__ so WeChat's
   // frozen/sandboxed `document` in WAGameSubContext can never block getElementById/createElement.
+  function patchImage(img) {
+    if (!img._pwPatched) {
+      img._pwPatched = true;
+      img.complete = false;
+      const listeners = {};
+      img.addEventListener = (type, fn) => {
+        (listeners[type] || (listeners[type] = [])).push(fn);
+      };
+      img.removeEventListener = (type, fn) => {
+        const a = listeners[type];
+        if (!a) return;
+        const i = a.indexOf(fn);
+        if (i >= 0) a.splice(i, 1);
+      };
+      const fire = (type, ev) => {
+        const a = listeners[type];
+        if (a) for (const fn of a.slice()) fn(ev);
+      };
+      let userOnload = null;
+      let userOnerror = null;
+      const onDone = (ev) => {
+        img.complete = true;
+        if (userOnload) userOnload.call(img, ev);
+        fire('load', ev || { type: 'load', target: img });
+      };
+      const onFail = (ev) => {
+        if (userOnerror) userOnerror.call(img, ev);
+        fire('error', ev || { type: 'error', target: img });
+      };
+      // Set native onload/onerror FIRST so WeChat's C++ decoder always has a callback,
+      // then intercept future `img.onload = ...` assignments.
+      img.onload = onDone;
+      img.onerror = onFail;
+      const descLoad = Object.getOwnPropertyDescriptor(img, 'onload') || Object.getOwnPropertyDescriptor(Object.getPrototypeOf(img), 'onload');
+      const descErr = Object.getOwnPropertyDescriptor(img, 'onerror') || Object.getOwnPropertyDescriptor(Object.getPrototypeOf(img), 'onerror');
+      if (descLoad?.configurable !== false) {
+        Object.defineProperty(img, 'onload', {
+          configurable: true,
+          get: () => userOnload,
+          set: (fn) => { userOnload = fn; if (descLoad?.set) descLoad.set.call(img, onDone); },
+        });
+      }
+      if (descErr?.configurable !== false) {
+        Object.defineProperty(img, 'onerror', {
+          configurable: true,
+          get: () => userOnerror,
+          set: (fn) => { userOnerror = fn; if (descErr?.set) descErr.set.call(img, onFail); },
+        });
+      }
+    }
+    return img;
+  }
+
+  const createWxImage = () => patchImage(wx.createImage());
+
   const createEl = (tag) => {
     const t = String(tag).toLowerCase();
     if (t === 'canvas') return patchCanvas(wx.createCanvas(), 256, 256);
-    if (t === 'img' || t === 'image') return wx.createImage();
+    if (t === 'img' || t === 'image') return createWxImage();
     return makeStub(t);
   };
   const doc = {
@@ -210,7 +265,7 @@ if (isWX) {
   setGlobal('__PW_WIN__', g);
   setGlobal('document', doc);
 
-  const WxImage = function () { return wx.createImage(); };
+  const WxImage = function () { return createWxImage(); };
   setGlobal('__PW_IMG__', WxImage);
   setGlobal('Image', WxImage);
   setGlobal('HTMLCanvasElement', mainCanvas.constructor || function () {});
@@ -481,7 +536,7 @@ if (isWX) {
   setGlobal('__wxLoadImage', async (url) => {
     const path = await downloadCached(url);
     return new Promise((resolve, reject) => {
-      const img = wx.createImage();
+      const img = createWxImage();
       img.onload = () => resolve(img);
       img.onerror = (e) => reject(new Error(`Image load failed: ${url} (${e?.errMsg || ''})`));
       img.src = path;
