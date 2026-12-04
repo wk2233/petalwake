@@ -496,5 +496,5 @@ if (isWX) {
         fail: (err) => reject(new Error(err?.errMsg || `wx.request failed: ${url}`)),
       });
     });
-  };
+  });
 }

@@ -167,32 +167,68 @@ if (isWX) {
     if (!stubCache.has(id)) stubCache.set(id, makeStub2("div"));
     return stubCache.get(id);
   };
+  const roots = [];
+  for (const r of [
+    typeof GameGlobal !== "undefined" ? GameGlobal : null,
+    typeof globalThis !== "undefined" ? globalThis : null,
+    typeof window !== "undefined" ? window : null,
+    typeof self !== "undefined" ? self : null
+  ]) {
+    if (r && !roots.includes(r)) roots.push(r);
+  }
+  const setProp = (obj, k, v) => {
+    try {
+      obj[k] = v;
+      return true;
+    } catch (e) {
+    }
+    try {
+      Object.defineProperty(obj, k, { value: v, configurable: true, writable: true });
+      return true;
+    } catch (e) {
+    }
+    return false;
+  };
+  const setGlobal = (k, v) => {
+    for (const r of roots) setProp(r, k, v);
+  };
   const winListeners = {};
-  g.window = g;
-  g.self = g;
-  g.innerWidth = W;
-  g.innerHeight = H;
-  g.devicePixelRatio = dpr;
-  g.ontouchstart = null;
-  g.navigator = g.navigator || {
-    userAgent: "WeChatMiniGame",
-    platform: winInfo.platform || "iOS",
-    maxTouchPoints: 5,
-    language: "zh-CN"
-  };
-  if (!g.navigator.maxTouchPoints) g.navigator.maxTouchPoints = 5;
-  g.location = {
-    protocol: "https:",
-    hostname: "wk2233.github.io",
-    host: "wk2233.github.io",
-    pathname: "/petalwake/",
-    search: "?mobile",
-    href: "https://wk2233.github.io/petalwake/?mobile"
-  };
-  g.addEventListener = (type, fn) => {
+  setGlobal("__WX__", true);
+  setGlobal("__PW_ASSET_BASE__", g.__PW_ASSET_BASE__);
+  setGlobal("__wxMainCanvas", mainCanvas);
+  if (typeof window === "undefined") setGlobal("window", g);
+  if (typeof self === "undefined") setGlobal("self", g);
+  setGlobal("innerWidth", W);
+  setGlobal("innerHeight", H);
+  setGlobal("devicePixelRatio", dpr);
+  setGlobal("ontouchstart", null);
+  if (!g.navigator) {
+    setGlobal("navigator", {
+      userAgent: "WeChatMiniGame",
+      platform: winInfo.platform || "iOS",
+      maxTouchPoints: 5,
+      language: "zh-CN"
+    });
+  } else {
+    try {
+      if (!g.navigator.maxTouchPoints) setProp(g.navigator, "maxTouchPoints", 5);
+    } catch (e) {
+    }
+  }
+  if (typeof location === "undefined" && !g.location) {
+    setGlobal("location", {
+      protocol: "https:",
+      hostname: "wk2233.github.io",
+      host: "wk2233.github.io",
+      pathname: "/petalwake/",
+      search: "?mobile",
+      href: "https://wk2233.github.io/petalwake/?mobile"
+    });
+  }
+  const addWinListener = (type, fn) => {
     (winListeners[type] || (winListeners[type] = [])).push(fn);
   };
-  g.removeEventListener = (type, fn) => {
+  const removeWinListener = (type, fn) => {
     const a = winListeners[type];
     if (!a) return;
     const i = a.indexOf(fn);
@@ -202,48 +238,54 @@ if (isWX) {
     const a = winListeners[ev.type];
     if (a) for (const fn of a.slice()) fn(ev);
   };
-  g.document = {
+  setGlobal("addEventListener", addWinListener);
+  setGlobal("removeEventListener", removeWinListener);
+  const doc = typeof document !== "undefined" && document || g.document || {};
+  const createEl = (tag) => {
+    const t = String(tag).toLowerCase();
+    if (t === "canvas") return patchCanvas2(wx.createCanvas(), 256, 256);
+    if (t === "img" || t === "image") return wx.createImage();
+    return makeStub2(t);
+  };
+  const docPatches = {
     hidden: false,
     visibilityState: "visible",
     pointerLockElement: null,
-    head: makeStub2("head"),
-    body: makeStub2("body"),
-    documentElement: makeStub2("html"),
+    head: doc.head || makeStub2("head"),
+    body: doc.body || makeStub2("body"),
+    documentElement: doc.documentElement || makeStub2("html"),
     getElementById: getStub,
     querySelector: (sel) => sel === "#view" ? mainCanvas : makeStub2("div"),
     querySelectorAll: () => [],
-    createElement: (tag) => {
-      const t = String(tag).toLowerCase();
-      if (t === "canvas") return patchCanvas2(wx.createCanvas(), 256, 256);
-      if (t === "img" || t === "image") return wx.createImage();
-      return makeStub2(t);
-    },
-    createElementNS: (_ns, tag) => g.document.createElement(tag),
-    addEventListener: g.addEventListener,
-    removeEventListener: g.removeEventListener,
+    createElement: createEl,
+    createElementNS: (_ns, tag) => createEl(tag),
+    addEventListener: addWinListener,
+    removeEventListener: removeWinListener,
     exitPointerLock: () => {
     }
   };
-  g.Image = function() {
+  for (const [k, v] of Object.entries(docPatches)) setProp(doc, k, v);
+  setGlobal("document", doc);
+  setGlobal("Image", function() {
     return wx.createImage();
-  };
-  g.HTMLCanvasElement = mainCanvas.constructor || function() {
-  };
-  g.HTMLElement = function() {
-  };
-  g.HTMLImageElement = function() {
-  };
+  });
+  setGlobal("HTMLCanvasElement", mainCanvas.constructor || function() {
+  });
+  setGlobal("HTMLElement", function() {
+  });
+  setGlobal("HTMLImageElement", function() {
+  });
   if (!g.requestAnimationFrame) {
     const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (cb) => setTimeout(() => cb(Date.now()), 16);
-    g.requestAnimationFrame = raf;
+    setGlobal("requestAnimationFrame", raf);
   }
   if (!g.cancelAnimationFrame) {
     const caf = typeof cancelAnimationFrame === "function" ? cancelAnimationFrame : clearTimeout;
-    g.cancelAnimationFrame = caf;
+    setGlobal("cancelAnimationFrame", caf);
   }
-  if (!g.performance) g.performance = (typeof performance !== "undefined" ? performance : null) || { now: () => Date.now() };
-  if (typeof g.URLSearchParams !== "function") {
-    g.URLSearchParams = class URLSearchParams {
+  if (!g.performance) setGlobal("performance", (typeof performance !== "undefined" ? performance : null) || { now: () => Date.now() });
+  if (typeof g.URLSearchParams !== "function" && typeof URLSearchParams !== "function") {
+    setGlobal("URLSearchParams", class URLSearchParams {
       constructor(init = "") {
         this._m = /* @__PURE__ */ new Map();
         const s = String(init).replace(/^\?/, "");
@@ -265,10 +307,10 @@ if (isWX) {
       set(k, v) {
         this._m.set(k, String(v));
       }
-    };
+    });
   }
-  if (typeof g.TextDecoder !== "function") {
-    g.TextDecoder = class TextDecoder {
+  if (typeof g.TextDecoder !== "function" && typeof TextDecoder !== "function") {
+    setGlobal("TextDecoder", class TextDecoder {
       decode(input) {
         const u8 = input instanceof ArrayBuffer ? new Uint8Array(input) : ArrayBuffer.isView(input) ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength) : new Uint8Array(0);
         let out = "";
@@ -287,9 +329,9 @@ if (isWX) {
         }
         return out;
       }
-    };
+    });
   }
-  g.localStorage = {
+  setGlobal("localStorage", {
     getItem: (k) => {
       try {
         const v = wx.getStorageSync(k);
@@ -310,12 +352,13 @@ if (isWX) {
       } catch (e) {
       }
     }
-  };
+  });
   if (typeof wx.createWebAudioContext === "function") {
-    g.AudioContext = function() {
+    const WxAC = function() {
       return wx.createWebAudioContext();
     };
-    g.webkitAudioContext = g.AudioContext;
+    setGlobal("AudioContext", WxAC);
+    setGlobal("webkitAudioContext", WxAC);
   }
   const wrapTouch = (type, e) => {
     const ev = {
@@ -344,7 +387,7 @@ if (isWX) {
     });
   }
   let blobSeq = 0;
-  g.Blob = class WxBlob {
+  class WxBlob {
     constructor(parts = [], opts = {}) {
       this.parts = parts;
       this.type = opts.type || "";
@@ -368,10 +411,11 @@ if (isWX) {
       }
       return out.buffer;
     }
-  };
-  g.URL = g.URL || {};
-  g.URL.createObjectURL = (blob) => {
-    const ext = blob.type.includes("webp") ? "webp" : blob.type.includes("jpeg") ? "jpg" : "png";
+  }
+  setGlobal("Blob", WxBlob);
+  const urlObj = typeof URL !== "undefined" && URL || g.URL || {};
+  setProp(urlObj, "createObjectURL", (blob) => {
+    const ext = ((blob == null ? void 0 : blob.type) || "").includes("webp") ? "webp" : ((blob == null ? void 0 : blob.type) || "").includes("jpeg") ? "jpg" : "png";
     const path = `${wx.env.USER_DATA_PATH}/pw_tmp_${++blobSeq}.${ext}`;
     const chunks = [];
     let total = 0;
@@ -388,15 +432,16 @@ if (isWX) {
     }
     fs.writeFileSync(path, out.buffer);
     return path;
-  };
-  g.URL.revokeObjectURL = (path) => {
+  });
+  setProp(urlObj, "revokeObjectURL", (path) => {
     if (typeof path === "string" && path.includes("pw_tmp_")) {
       try {
         fs.unlink({ filePath: path });
       } catch (e) {
       }
     }
-  };
+  });
+  setGlobal("URL", urlObj);
   const resolveAssetUrl = (url) => {
     const s = String(url);
     if (s.startsWith("http://") || s.startsWith("https://")) return s;
@@ -422,11 +467,11 @@ if (isWX) {
       });
     }
   };
-  g.__wxDownloadWithProgress = async (url, onProgress) => {
+  setGlobal("__wxDownloadWithProgress", async (url, onProgress) => {
     const path = await downloadCached2(url, onProgress);
     return readFileAB2(path);
-  };
-  g.__wxLoadImage = async (url) => {
+  });
+  setGlobal("__wxLoadImage", async (url) => {
     const path = await downloadCached2(url);
     return new Promise((resolve, reject) => {
       const img = wx.createImage();
@@ -434,8 +479,8 @@ if (isWX) {
       img.onerror = (e) => reject(new Error(`Image load failed: ${url} (${(e == null ? void 0 : e.errMsg) || ""})`));
       img.src = path;
     });
-  };
-  g.fetch = async (input) => {
+  });
+  setGlobal("fetch", async (input) => {
     const raw = typeof input === "string" ? input : input.url;
     const url = resolveAssetUrl(raw);
     const isJson = /\.json($|\?)/i.test(url);
@@ -472,7 +517,7 @@ if (isWX) {
         fail: (err) => reject(new Error((err == null ? void 0 : err.errMsg) || `wx.request failed: ${url}`))
       });
     });
-  };
+  });
 }
 var patchCanvas;
 var makeStub;
