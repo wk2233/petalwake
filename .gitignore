@@ -19,6 +19,7 @@ art/
 *.gz
 !assets/terrain/height_m.u16d.gz
 !assets/models/rider.glb.gz
+!assets/models/rider_wx.glb.gz
 !assets/town/cairnwick.bin.gz
 !assets/town/fields.bin.gz
 !assets/town/larkhaven.bin.gz
