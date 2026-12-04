@@ -107,35 +107,64 @@ if (isWX) {
     return stubCache.get(id);
   };
 
-  // Window & global properties
+  // Collect all global roots (GameGlobal, globalThis, window, self) so WeChat DevTools
+  // (Chromium/NW.js) and real iOS/Android Mini Game runtimes all see our patches.
+  const roots = [];
+  for (const r of [
+    typeof GameGlobal !== 'undefined' ? GameGlobal : null,
+    typeof globalThis !== 'undefined' ? globalThis : null,
+    typeof window !== 'undefined' ? window : null,
+    typeof self !== 'undefined' ? self : null,
+  ]) {
+    if (r && !roots.includes(r)) roots.push(r);
+  }
+  const setProp = (obj, k, v) => {
+    try { obj[k] = v; return true; } catch {}
+    try { Object.defineProperty(obj, k, { value: v, configurable: true, writable: true }); return true; } catch {}
+    return false;
+  };
+  const setGlobal = (k, v) => {
+    for (const r of roots) setProp(r, k, v);
+  };
+
+  // Window & global properties (NEVER overwrite an existing Chromium window.location — assigning
+  // an object to it navigates to "[object Object]" in WeChat DevTools!)
   const winListeners = {};
-  g.window = g;
-  g.self = g;
-  g.innerWidth = W;
-  g.innerHeight = H;
-  g.devicePixelRatio = dpr;
-  g.ontouchstart = null;
-  g.navigator = g.navigator || {
-    userAgent: 'WeChatMiniGame',
-    platform: winInfo.platform || 'iOS',
-    maxTouchPoints: 5,
-    language: 'zh-CN',
-  };
-  if (!g.navigator.maxTouchPoints) g.navigator.maxTouchPoints = 5;
+  setGlobal('__WX__', true);
+  setGlobal('__PW_ASSET_BASE__', g.__PW_ASSET_BASE__);
+  setGlobal('__wxMainCanvas', mainCanvas);
+  if (typeof window === 'undefined') setGlobal('window', g);
+  if (typeof self === 'undefined') setGlobal('self', g);
+  setGlobal('innerWidth', W);
+  setGlobal('innerHeight', H);
+  setGlobal('devicePixelRatio', dpr);
+  setGlobal('ontouchstart', null);
+  if (!g.navigator) {
+    setGlobal('navigator', {
+      userAgent: 'WeChatMiniGame',
+      platform: winInfo.platform || 'iOS',
+      maxTouchPoints: 5,
+      language: 'zh-CN',
+    });
+  } else {
+    try { if (!g.navigator.maxTouchPoints) setProp(g.navigator, 'maxTouchPoints', 5); } catch {}
+  }
 
-  g.location = {
-    protocol: 'https:',
-    hostname: 'wk2233.github.io',
-    host: 'wk2233.github.io',
-    pathname: '/petalwake/',
-    search: '?mobile',
-    href: 'https://wk2233.github.io/petalwake/?mobile',
-  };
+  if (typeof location === 'undefined' && !g.location) {
+    setGlobal('location', {
+      protocol: 'https:',
+      hostname: 'wk2233.github.io',
+      host: 'wk2233.github.io',
+      pathname: '/petalwake/',
+      search: '?mobile',
+      href: 'https://wk2233.github.io/petalwake/?mobile',
+    });
+  }
 
-  g.addEventListener = (type, fn) => {
+  const addWinListener = (type, fn) => {
     (winListeners[type] || (winListeners[type] = [])).push(fn);
   };
-  g.removeEventListener = (type, fn) => {
+  const removeWinListener = (type, fn) => {
     const a = winListeners[type];
     if (!a) return;
     const i = a.indexOf(fn);
@@ -145,47 +174,54 @@ if (isWX) {
     const a = winListeners[ev.type];
     if (a) for (const fn of a.slice()) fn(ev);
   };
+  setGlobal('addEventListener', addWinListener);
+  setGlobal('removeEventListener', removeWinListener);
 
-  g.document = {
+  // Patch existing sandbox document directly (WAGameSubContext / DevTools may make `document` non-writable)
+  const doc = (typeof document !== 'undefined' && document) || g.document || {};
+  const createEl = (tag) => {
+    const t = String(tag).toLowerCase();
+    if (t === 'canvas') return patchCanvas(wx.createCanvas(), 256, 256);
+    if (t === 'img' || t === 'image') return wx.createImage();
+    return makeStub(t);
+  };
+  const docPatches = {
     hidden: false,
     visibilityState: 'visible',
     pointerLockElement: null,
-    head: makeStub('head'),
-    body: makeStub('body'),
-    documentElement: makeStub('html'),
+    head: doc.head || makeStub('head'),
+    body: doc.body || makeStub('body'),
+    documentElement: doc.documentElement || makeStub('html'),
     getElementById: getStub,
     querySelector: (sel) => (sel === '#view' ? mainCanvas : makeStub('div')),
     querySelectorAll: () => [],
-    createElement: (tag) => {
-      const t = String(tag).toLowerCase();
-      if (t === 'canvas') return patchCanvas(wx.createCanvas(), 256, 256);
-      if (t === 'img' || t === 'image') return wx.createImage();
-      return makeStub(t);
-    },
-    createElementNS: (_ns, tag) => g.document.createElement(tag),
-    addEventListener: g.addEventListener,
-    removeEventListener: g.removeEventListener,
+    createElement: createEl,
+    createElementNS: (_ns, tag) => createEl(tag),
+    addEventListener: addWinListener,
+    removeEventListener: removeWinListener,
     exitPointerLock: () => {},
   };
+  for (const [k, v] of Object.entries(docPatches)) setProp(doc, k, v);
+  setGlobal('document', doc);
 
-  g.Image = function () { return wx.createImage(); };
-  g.HTMLCanvasElement = mainCanvas.constructor || function () {};
-  g.HTMLElement = function () {};
-  g.HTMLImageElement = function () {};
+  setGlobal('Image', function () { return wx.createImage(); });
+  setGlobal('HTMLCanvasElement', mainCanvas.constructor || function () {});
+  setGlobal('HTMLElement', function () {});
+  setGlobal('HTMLImageElement', function () {});
 
   if (!g.requestAnimationFrame) {
     const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (cb) => setTimeout(() => cb(Date.now()), 16);
-    g.requestAnimationFrame = raf;
+    setGlobal('requestAnimationFrame', raf);
   }
   if (!g.cancelAnimationFrame) {
     const caf = typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame : clearTimeout;
-    g.cancelAnimationFrame = caf;
+    setGlobal('cancelAnimationFrame', caf);
   }
-  if (!g.performance) g.performance = (typeof performance !== 'undefined' ? performance : null) || { now: () => Date.now() };
+  if (!g.performance) setGlobal('performance', (typeof performance !== 'undefined' ? performance : null) || { now: () => Date.now() });
 
   // URLSearchParams polyfill (not built into WeChat Mini Game runtime)
-  if (typeof g.URLSearchParams !== 'function') {
-    g.URLSearchParams = class URLSearchParams {
+  if (typeof g.URLSearchParams !== 'function' && typeof URLSearchParams !== 'function') {
+    setGlobal('URLSearchParams', class URLSearchParams {
       constructor(init = '') {
         this._m = new Map();
         const s = String(init).replace(/^\?/, '');
@@ -201,12 +237,12 @@ if (isWX) {
       has(k) { return this._m.has(k); }
       get(k) { return this._m.has(k) ? this._m.get(k) : null; }
       set(k, v) { this._m.set(k, String(v)); }
-    };
+    });
   }
 
   // TextDecoder polyfill (used by GLTFLoader for .glb JSON header)
-  if (typeof g.TextDecoder !== 'function') {
-    g.TextDecoder = class TextDecoder {
+  if (typeof g.TextDecoder !== 'function' && typeof TextDecoder !== 'function') {
+    setGlobal('TextDecoder', class TextDecoder {
       decode(input) {
         const u8 = input instanceof ArrayBuffer ? new Uint8Array(input)
           : ArrayBuffer.isView(input) ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
@@ -224,11 +260,11 @@ if (isWX) {
         }
         return out;
       }
-    };
+    });
   }
 
   // localStorage
-  g.localStorage = {
+  setGlobal('localStorage', {
     getItem: (k) => {
       try {
         const v = wx.getStorageSync(k);
@@ -237,12 +273,13 @@ if (isWX) {
     },
     setItem: (k, v) => { try { wx.setStorageSync(k, String(v)); } catch {} },
     removeItem: (k) => { try { wx.removeStorageSync(k); } catch {} },
-  };
+  });
 
   // Web Audio
   if (typeof wx.createWebAudioContext === 'function') {
-    g.AudioContext = function () { return wx.createWebAudioContext(); };
-    g.webkitAudioContext = g.AudioContext;
+    const WxAC = function () { return wx.createWebAudioContext(); };
+    setGlobal('AudioContext', WxAC);
+    setGlobal('webkitAudioContext', WxAC);
   }
 
   // Touch forwarding -> UI layer & window/canvas listeners
@@ -274,7 +311,7 @@ if (isWX) {
 
   // Blob + URL.createObjectURL polyfill for GLTFLoader embedded textures
   let blobSeq = 0;
-  g.Blob = class WxBlob {
+  class WxBlob {
     constructor(parts = [], opts = {}) {
       this.parts = parts;
       this.type = opts.type || '';
@@ -295,11 +332,12 @@ if (isWX) {
       for (const c of chunks) { out.set(c, off); off += c.byteLength; }
       return out.buffer;
     }
-  };
+  }
+  setGlobal('Blob', WxBlob);
 
-  g.URL = g.URL || {};
-  g.URL.createObjectURL = (blob) => {
-    const ext = blob.type.includes('webp') ? 'webp' : blob.type.includes('jpeg') ? 'jpg' : 'png';
+  const urlObj = (typeof URL !== 'undefined' && URL) || g.URL || {};
+  setProp(urlObj, 'createObjectURL', (blob) => {
+    const ext = (blob?.type || '').includes('webp') ? 'webp' : (blob?.type || '').includes('jpeg') ? 'jpg' : 'png';
     const path = `${wx.env.USER_DATA_PATH}/pw_tmp_${++blobSeq}.${ext}`;
     const chunks = [];
     let total = 0;
@@ -313,12 +351,13 @@ if (isWX) {
     for (const c of chunks) { out.set(c, off); off += c.byteLength; }
     fs.writeFileSync(path, out.buffer);
     return path;
-  };
-  g.URL.revokeObjectURL = (path) => {
+  });
+  setProp(urlObj, 'revokeObjectURL', (path) => {
     if (typeof path === 'string' && path.includes('pw_tmp_')) {
       try { fs.unlink({ filePath: path }); } catch {}
     }
-  };
+  });
+  setGlobal('URL', urlObj);
 
   // URL resolver: ./assets/... -> remote HTTPS CDN
   const resolveAssetUrl = (url) => {
@@ -402,12 +441,12 @@ if (isWX) {
     });
   }
 
-  g.__wxDownloadWithProgress = async (url, onProgress) => {
+  setGlobal('__wxDownloadWithProgress', async (url, onProgress) => {
     const path = await downloadCached(url, onProgress);
     return readFileAB(path);
-  };
+  });
 
-  g.__wxLoadImage = async (url) => {
+  setGlobal('__wxLoadImage', async (url) => {
     const path = await downloadCached(url);
     return new Promise((resolve, reject) => {
       const img = wx.createImage();
@@ -415,10 +454,10 @@ if (isWX) {
       img.onerror = (e) => reject(new Error(`Image load failed: ${url} (${e?.errMsg || ''})`));
       img.src = path;
     });
-  };
+  });
 
   // fetch() polyfill
-  g.fetch = async (input) => {
+  setGlobal('fetch', async (input) => {
     const raw = typeof input === 'string' ? input : input.url;
     const url = resolveAssetUrl(raw);
     const isJson = /\.json($|\?)/i.test(url);
