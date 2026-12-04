@@ -270,6 +270,18 @@ if (isWX) {
   setGlobal('__PW_TD__', WxTD);
   setGlobal('TextDecoder', WxTD);
 
+  // AbortController polyfill (used by Three.js r187 FileLoader / GLTFLoader)
+  const WxAbortController = (typeof g.AbortController === 'function' && g.AbortController)
+    || (typeof AbortController === 'function' && AbortController)
+    || class AbortController {
+      constructor() {
+        this.signal = { aborted: false, addEventListener() {}, removeEventListener() {} };
+      }
+      abort() { this.signal.aborted = true; }
+    };
+  setGlobal('__PW_ACTRL__', WxAbortController);
+  setGlobal('AbortController', WxAbortController);
+
   // localStorage
   const wxLS = {
     getItem: (k) => {

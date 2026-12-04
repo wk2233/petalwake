@@ -333,6 +333,18 @@ if (isWX) {
   };
   setGlobal("__PW_TD__", WxTD);
   setGlobal("TextDecoder", WxTD);
+  const WxAbortController = typeof g.AbortController === "function" && g.AbortController || typeof AbortController === "function" && AbortController || class AbortController {
+    constructor() {
+      this.signal = { aborted: false, addEventListener() {
+      }, removeEventListener() {
+      } };
+    }
+    abort() {
+      this.signal.aborted = true;
+    }
+  };
+  setGlobal("__PW_ACTRL__", WxAbortController);
+  setGlobal("AbortController", WxAbortController);
   const wxLS = {
     getItem: (k) => {
       try {
