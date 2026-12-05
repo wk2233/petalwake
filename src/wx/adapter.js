@@ -213,24 +213,24 @@ if (isWX) {
         if (userOnerror) userOnerror.call(img, ev);
         fire('error', ev || { type: 'error', target: img });
       };
-      // Set native onload/onerror FIRST so WeChat's C++ decoder always has a callback,
-      // then intercept future `img.onload = ...` assignments.
-      img.onload = onDone;
-      img.onerror = onFail;
+      // Always leave native `img.onload = onDone` / `img.onerror = onFail` intact so iOS/Android
+      // native C++ decoders always find a non-null callback even when Three.js uses addEventListener.
       const descLoad = Object.getOwnPropertyDescriptor(img, 'onload') || Object.getOwnPropertyDescriptor(Object.getPrototypeOf(img), 'onload');
       const descErr = Object.getOwnPropertyDescriptor(img, 'onerror') || Object.getOwnPropertyDescriptor(Object.getPrototypeOf(img), 'onerror');
-      if (descLoad?.configurable !== false) {
+      img.onload = onDone;
+      img.onerror = onFail;
+      if (descLoad?.set && descLoad.configurable !== false) {
         Object.defineProperty(img, 'onload', {
           configurable: true,
-          get: () => userOnload,
-          set: (fn) => { userOnload = fn; if (descLoad?.set) descLoad.set.call(img, onDone); },
+          get: () => userOnload || onDone,
+          set: (fn) => { userOnload = fn; descLoad.set.call(img, onDone); },
         });
       }
-      if (descErr?.configurable !== false) {
+      if (descErr?.set && descErr.configurable !== false) {
         Object.defineProperty(img, 'onerror', {
           configurable: true,
-          get: () => userOnerror,
-          set: (fn) => { userOnerror = fn; if (descErr?.set) descErr.set.call(img, onFail); },
+          get: () => userOnerror || onFail,
+          set: (fn) => { userOnerror = fn; descErr.set.call(img, onFail); },
         });
       }
     }
@@ -550,8 +550,8 @@ if (isWX) {
     const path = await downloadCached(url);
     return new Promise((resolve, reject) => {
       const img = createWxImage();
-      img.onload = () => resolve(img);
-      img.onerror = (e) => reject(new Error(`Image load failed: ${url} (${e?.errMsg || ''})`));
+      img.addEventListener('load', () => resolve(img));
+      img.addEventListener('error', (e) => reject(new Error(`Image load failed: ${url} (${e?.errMsg || ''})`)));
       img.src = path;
     });
   });

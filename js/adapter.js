@@ -107,27 +107,27 @@ if (isWX) {
         if (userOnerror) userOnerror.call(img, ev);
         fire("error", ev || { type: "error", target: img });
       };
-      img.onload = onDone;
-      img.onerror = onFail;
       const descLoad = Object.getOwnPropertyDescriptor(img, "onload") || Object.getOwnPropertyDescriptor(Object.getPrototypeOf(img), "onload");
       const descErr = Object.getOwnPropertyDescriptor(img, "onerror") || Object.getOwnPropertyDescriptor(Object.getPrototypeOf(img), "onerror");
-      if ((descLoad == null ? void 0 : descLoad.configurable) !== false) {
+      img.onload = onDone;
+      img.onerror = onFail;
+      if ((descLoad == null ? void 0 : descLoad.set) && descLoad.configurable !== false) {
         Object.defineProperty(img, "onload", {
           configurable: true,
-          get: () => userOnload,
+          get: () => userOnload || onDone,
           set: (fn) => {
             userOnload = fn;
-            if (descLoad == null ? void 0 : descLoad.set) descLoad.set.call(img, onDone);
+            descLoad.set.call(img, onDone);
           }
         });
       }
-      if ((descErr == null ? void 0 : descErr.configurable) !== false) {
+      if ((descErr == null ? void 0 : descErr.set) && descErr.configurable !== false) {
         Object.defineProperty(img, "onerror", {
           configurable: true,
-          get: () => userOnerror,
+          get: () => userOnerror || onFail,
           set: (fn) => {
             userOnerror = fn;
-            if (descErr == null ? void 0 : descErr.set) descErr.set.call(img, onFail);
+            descErr.set.call(img, onFail);
           }
         });
       }
@@ -568,8 +568,8 @@ if (isWX) {
     const path = await downloadCached2(url);
     return new Promise((resolve, reject) => {
       const img = createWxImage();
-      img.onload = () => resolve(img);
-      img.onerror = (e) => reject(new Error(`Image load failed: ${url} (${(e == null ? void 0 : e.errMsg) || ""})`));
+      img.addEventListener("load", () => resolve(img));
+      img.addEventListener("error", (e) => reject(new Error(`Image load failed: ${url} (${(e == null ? void 0 : e.errMsg) || ""})`)));
       img.src = path;
     });
   });
