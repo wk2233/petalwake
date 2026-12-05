@@ -60,7 +60,34 @@ export class Rider {
       const m = o.material;
       m.envMapIntensity = 1.0;
       m.normalScale?.set(1, 1);
-      if (m.map) m.map.anisotropy = aniso;
+      if (typeof window !== 'undefined' && window.__WX__) {
+        for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap']) {
+          const tex = m[key];
+          if (!tex || !tex.image || tex.isDataTexture) continue;
+          const img = tex.image;
+          const w = Math.min(1024, img.width || 0), h = Math.min(1024, img.height || 0);
+          if (!w || !h) continue;
+          const c = document.createElement('canvas');
+          c.width = w; c.height = h;
+          const g = c.getContext('2d', { willReadFrequently: true });
+          g.drawImage(img, 0, 0, w, h);
+          const px = new Uint8Array(g.getImageData(0, 0, w, h).data.buffer);
+          const dt = new THREE.DataTexture(px, w, h, THREE.RGBAFormat, THREE.UnsignedByteType);
+          dt.colorSpace = tex.colorSpace;
+          dt.flipY = tex.flipY;
+          dt.wrapS = tex.wrapS;
+          dt.wrapT = tex.wrapT;
+          dt.generateMipmaps = true;
+          dt.minFilter = THREE.LinearMipmapLinearFilter;
+          dt.magFilter = THREE.LinearFilter;
+          dt.anisotropy = aniso;
+          dt.needsUpdate = true;
+          tex.dispose();
+          m[key] = dt;
+        }
+      } else if (m.map) {
+        m.map.anisotropy = aniso;
+      }
       this._patch(m, !!o.geometry.attributes._wind);
     });
     this._outline = this._measure(model);

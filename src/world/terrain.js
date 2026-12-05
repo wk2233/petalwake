@@ -103,7 +103,7 @@ export async function fetchArrayBufferProgress(url, onProgress) {
 export function dataTex(img, { srgb = false, mips = true, aniso = 8, wrap = THREE.ClampToEdgeWrapping } = {}) {
   let t;
   if (typeof window !== 'undefined' && window.__WX__) {
-    const w = img.width || 1, h = img.height || 1;
+    const w = Math.min(2048, img.width || 1), h = Math.min(2048, img.height || 1);
     const c = document.createElement('canvas');
     c.width = w; c.height = h;
     const g = c.getContext('2d', { willReadFrequently: true });
@@ -253,7 +253,7 @@ export class Terrain {
     const [hData, splatImg, lightImg, tintImg, mats] = await Promise.all([
       loadHeight(),
       loadImage(`${base}/terrain/splat.png`).then(done('splat')),
-      loadImage(`${base}/terrain/light.png`).then(done('light')),
+      loadImage(`${base}/terrain/${mobile ? 'light_m.png' : 'light.png'}`).then(done('light')),
       loadImage(`${base}/terrain/tint.png`).then(done('tint')),
       materialArrays(`${base}/textures`, { aniso, maxSize: maxMatSize }).then(done('mats')),
     ]);

@@ -34646,7 +34646,7 @@ async function fetchArrayBufferProgress(url, onProgress) {
 function dataTex(img, { srgb = false, mips = true, aniso = 8, wrap: wrap2 = ClampToEdgeWrapping } = {}) {
   let t;
   if (typeof window !== "undefined" && window.__WX__) {
-    const w = img.width || 1, h = img.height || 1;
+    const w = Math.min(2048, img.width || 1), h = Math.min(2048, img.height || 1);
     const c = document.createElement("canvas");
     c.width = w;
     c.height = h;
@@ -34800,7 +34800,7 @@ var Terrain = class _Terrain {
     const [hData, splatImg, lightImg, tintImg, mats] = await Promise.all([
       loadHeight(),
       loadImage(`${base}/terrain/splat.png`).then(done("splat")),
-      loadImage(`${base}/terrain/light.png`).then(done("light")),
+      loadImage(`${base}/terrain/${mobile2 ? "light_m.png" : "light.png"}`).then(done("light")),
       loadImage(`${base}/terrain/tint.png`).then(done("tint")),
       materialArrays(`${base}/textures`, { aniso, maxSize: maxMatSize }).then(done("mats"))
     ]);
@@ -39750,7 +39750,35 @@ var Rider = class _Rider {
       const m = o.material;
       m.envMapIntensity = 1;
       (_a = m.normalScale) == null ? void 0 : _a.set(1, 1);
-      if (m.map) m.map.anisotropy = aniso;
+      if (typeof window !== "undefined" && window.__WX__) {
+        for (const key of ["map", "normalMap", "roughnessMap", "metalnessMap"]) {
+          const tex = m[key];
+          if (!tex || !tex.image || tex.isDataTexture) continue;
+          const img = tex.image;
+          const w = Math.min(1024, img.width || 0), h = Math.min(1024, img.height || 0);
+          if (!w || !h) continue;
+          const c = document.createElement("canvas");
+          c.width = w;
+          c.height = h;
+          const g = c.getContext("2d", { willReadFrequently: true });
+          g.drawImage(img, 0, 0, w, h);
+          const px = new Uint8Array(g.getImageData(0, 0, w, h).data.buffer);
+          const dt = new DataTexture(px, w, h, RGBAFormat, UnsignedByteType);
+          dt.colorSpace = tex.colorSpace;
+          dt.flipY = tex.flipY;
+          dt.wrapS = tex.wrapS;
+          dt.wrapT = tex.wrapT;
+          dt.generateMipmaps = true;
+          dt.minFilter = LinearMipmapLinearFilter;
+          dt.magFilter = LinearFilter;
+          dt.anisotropy = aniso;
+          dt.needsUpdate = true;
+          tex.dispose();
+          m[key] = dt;
+        }
+      } else if (m.map) {
+        m.map.anisotropy = aniso;
+      }
       this._patch(m, !!o.geometry.attributes._wind);
     });
     this._outline = this._measure(model);
